@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from math import asin, atan2, cos, degrees, radians, sin, sqrt
+from math import asin, atan2, cos, degrees, pi, radians, sin, sqrt
 
 EARTH_RADIUS_M = 6_371_000.0
 
 LatLon = tuple[float, float]
+
+_M_PER_DEG = EARTH_RADIUS_M * pi / 180
 
 
 def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -39,3 +41,21 @@ def interpolate(points: Sequence[LatLon], distance_m: float) -> LatLon:
             return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
         remaining -= seg
     return points[-1]
+
+
+def distance_to_polyline_m(lat: float, lon: float, points: Sequence[LatLon]) -> float:
+    if not points:
+        raise ValueError("polyline is empty")
+    kx = cos(radians(lat)) * _M_PER_DEG
+    ky = _M_PER_DEG
+    px, py = lon * kx, lat * ky
+    if len(points) == 1:
+        return sqrt((points[0][1] * kx - px) ** 2 + (points[0][0] * ky - py) ** 2)
+    best = float("inf")
+    for a, b in zip(points, points[1:], strict=False):
+        ax, ay, bx, by = a[1] * kx, a[0] * ky, b[1] * kx, b[0] * ky
+        dx, dy = bx - ax, by - ay
+        seg2 = dx * dx + dy * dy
+        t = 0.0 if seg2 == 0 else max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / seg2))
+        best = min(best, sqrt((ax + t * dx - px) ** 2 + (ay + t * dy - py) ** 2))
+    return best

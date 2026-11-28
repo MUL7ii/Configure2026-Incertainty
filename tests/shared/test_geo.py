@@ -1,6 +1,12 @@
 import pytest
 
-from clm_shared.geo import bearing_deg, haversine_m, interpolate, polyline_length_m
+from clm_shared.geo import (
+    bearing_deg,
+    distance_to_polyline_m,
+    haversine_m,
+    interpolate,
+    polyline_length_m,
+)
 
 HUB = (13.0418, 80.2341)
 
@@ -65,3 +71,23 @@ def test_interpolate_single_point():
 def test_interpolate_empty_rejected():
     with pytest.raises(ValueError):
         interpolate([], 1)
+
+
+def test_distance_to_polyline_on_line_is_zero():
+    assert distance_to_polyline_m(13.0, 80.005, LINE) == pytest.approx(0, abs=0.5)
+
+
+def test_distance_to_polyline_perpendicular_offset():
+    lat = 13.0 + 100 / 111_195
+    assert distance_to_polyline_m(lat, 80.005, LINE) == pytest.approx(100, abs=1)
+
+
+def test_distance_to_polyline_beyond_end_uses_endpoint():
+    expected = haversine_m(13.0, 79.999, 13.0, 80.0)
+    assert distance_to_polyline_m(13.0, 79.999, LINE) == pytest.approx(expected, rel=0.01)
+
+
+def test_distance_to_single_point_polyline():
+    assert distance_to_polyline_m(13.0, 80.001, [(13.0, 80.0)]) == pytest.approx(
+        haversine_m(13.0, 80.001, 13.0, 80.0), rel=0.01
+    )
