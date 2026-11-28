@@ -26,6 +26,22 @@ def test_bundle_has_root_dockerfile_shared_code_and_only_its_own_app(tmp_path):
     assert not any("__pycache__" in n for n in names)
 
 
+def test_transform_env_spec_wires_its_topics_and_takes_secrets_from_env():
+    raw = package_app.env_spec("stuck-detector", {"KAFKA_PASSWORD": "s"})
+    spec = {v["env_name"]: v for v in raw}
+    assert spec["IN_TOPICS"]["default_value"] == "geo"
+    assert spec["OUT_TOPIC"]["default_value"] == "stuck"
+    assert spec["KAFKA_PASSWORD"]["variable_type"] == "Password"
+    assert spec["KAFKA_PASSWORD"]["default_value"] == "s"
+
+
+def test_chain_topics_connect_end_to_end():
+    outs = [out for _, out in package_app.TRANSFORM_TOPICS.values()]
+    ins = [i for ins, _ in package_app.TRANSFORM_TOPICS.values() for i in ins.split(",")]
+    assert outs[-1] == "ops.events"
+    assert all(out in ins for out in outs[:-1])
+
+
 def test_unknown_app_is_rejected():
     with pytest.raises(ValueError):
         package_app.bundle_members("nope")
