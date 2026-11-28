@@ -102,3 +102,13 @@ Secrets never enter git, the frontend, Vercel or the submission form.
 ## Judge access
 
 Ask organizers whether judges can get a view-only workspace invite. Fallback: canvas screenshots, video and README.
+
+## Update 29 Nov 00:30: broker adapter
+
+Findings from the live workspace: custom apps start in an empty code-server (Python 3.12, git, no Docker), nothing broker-related is injected into the dev container, and the docs do not name the env vars a deployed transform receives. The hackathon Kafka is registered as broker connection `hackathon-kafka` (test passed).
+
+Decision: every app talks to the broker through `clm_shared.bus`, selected by `BUS=kafka|nats|memory`, with `IN_TOPICS` (comma-separated) and `OUT_TOPIC`. Default is Kafka, which is proven reachable. The chain therefore runs over Kafka topics (8 of 10):
+
+`incertainty_field.events`, `incertainty_dispatch.commands` → geo-tracker → `incertainty_geo` → stuck-detector → `incertainty_stuck` → load-guard → `incertainty_load` → eta-engine → `incertainty_eta` → dispatch-optimizer → `incertainty_plan` → alert-router → `incertainty_ops.events`
+
+If the canvas wires custom transforms over the embedded NATS broker, set `BUS=nats` plus `NATS_URL`; the code does not change. NATS connectors (Kafka→NATS, NATS→MongoDB) remain optional extras for history.
