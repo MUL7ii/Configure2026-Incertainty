@@ -2,19 +2,26 @@ from __future__ import annotations
 
 import random
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from clm_shared.envelope import DEFAULT_HUB_ID, Event, make_event
 from clm_shared.fleet import BIKE, RiderSpec, default_fleet
+from clm_shared.geo import haversine_m
 from clm_shared.places import HUB
 from clm_shared.roads import RoadNetwork
+from clm_shared.speed import speed_kmh
 
 from . import naive
 from .clock import SimClock
 from .demand import arrivals_this_second, new_order, rate_per_hour
 from .model import Order, OrderStatus, Rider, RiderState
+from .movement import Path, PathLeg
 
 REGISTER_EVERY_S = 60
+PREP_S = (60, 120)
+DWELL_S = (60, 180)
+NOT_HOME_WAIT_S = 300
+BATTERY_PCT_PER_KM = 1.2
 
 
 def build_fleet(count: int) -> list[RiderSpec]:
@@ -34,9 +41,12 @@ class World:
         speed: float = 5.0,
         rider_count: int = 15,
         demand: bool = True,
+        base_not_home_rate: float = 0.03,
         wall_now: Callable[[], datetime] | None = None,
     ) -> None:
         self.net = net
+        self.hub_node = net.nearest_node(HUB.lat, HUB.lon)
+        hub_node = self.hub_node
         self.rng = random.Random(seed)
         self.clock = SimClock(start, speed)
         self._wall_now = wall_now or (lambda: datetime.now(UTC))
@@ -45,6 +55,7 @@ class World:
                 spec,
                 HUB.lat,
                 HUB.lon,
+                node=hub_node,
                 battery_pct=round(self.rng.uniform(80, 100), 1)
                 if spec.vehicle.has_battery
                 else None,
@@ -53,6 +64,7 @@ class World:
         }
         self.orders: dict[str, Order] = {}
         self._demand = demand
+        self.base_not_home_rate = base_not_home_rate
         self._outbox: list[Event] = []
         self.mode = "suggest"
         self._elapsed_s = 0
@@ -65,6 +77,7 @@ class World:
             events.extend(self._new_orders())
         if self.mode == "suggest":
             events.extend(self._naive_dispatch())
+        events.extend(self._drive_riders())
         events.extend(self._positions())
         self.clock.tick()
         self._elapsed_s += 1
@@ -142,10 +155,14 @@ class World:
         order.rider_id = rider.rider_id
         rider.orders.append(order)
         if rider.state is RiderState.IDLE:
-            rider.state = RiderState.PREP
+            self._start_prep(rider)
         return self._emit(
             "order.assigned", rider.rider_id, order.order_id, {"rider_id": rider.rider_id, "by": by}
         )
+
+    def _start_prep(self, rider: Rider) -> None:
+        rider.state = RiderState.PREP
+        rider.until = self.clock.now + timedelta(seconds=self.rng.randint(*PREP_S))
 
     def _surge(self) -> float:
         return 1.0
@@ -164,3 +181,103 @@ class World:
         if rider.battery_pct is not None:
             data["battery_pct"] = round(rider.battery_pct, 1)
         return self._emit("rider.position", rider.rider_id, data=data)
+
+    def _drive_riders(self) -> list[Event]:
+        events: list[Event] = []
+        for rider in self.riders.values():
+            rider.speed_kmh = 0.0
+            if rider.state is RiderState.PREP and self.clock.now >= rider.until:
+                events.extend(self._depart(rider))
+            elif rider.state is RiderState.RIDING:
+                events.extend(self._ride(rider))
+            elif rider.state is RiderState.SERVING and self.clock.now >= rider.until:
+                events.extend(self._finish_drop(rider))
+        return events
+
+    def _depart(self, rider: Rider) -> list[Event]:
+        events = []
+        for order in rider.orders:
+            if order.status is OrderStatus.ASSIGNED:
+                order.status = OrderStatus.CARRIED
+                events.append(
+                    self._emit(
+                        "order.picked_up",
+                        rider.rider_id,
+                        order.order_id,
+                        {"rider_id": rider.rider_id},
+                    )
+                )
+        self._plan_next(rider)
+        return events
+
+    def _plan_next(self, rider: Rider) -> None:
+        targets = [o for o in rider.orders if o.status is OrderStatus.CARRIED and not o.attempted]
+        if targets:
+            rider.target = min(
+                targets, key=lambda o: haversine_m(rider.lat, rider.lon, o.drop_lat, o.drop_lon)
+            )
+            rider.purpose, goal = "drop", rider.target.drop_node
+        else:
+            rider.target, rider.purpose, goal = None, "return", self.hub_node
+        route = self.net.route(rider.node, goal, self.clock.now.hour)
+        rider.path = Path.from_route(route, self.rng)
+        rider.state = RiderState.RIDING
+
+    def _leg_kmh(self, leg: PathLeg) -> float:
+        return speed_kmh(leg.road_class, self.clock.now.hour) * leg.noise
+
+    def _ride(self, rider: Rider) -> list[Event]:
+        path = rider.path
+        moved = path.advance(1.0, self._leg_kmh)
+        rider.speed_kmh = moved * 3.6
+        rider.lat, rider.lon = path.position()
+        rider.heading = path.heading
+        leg = path.current_leg
+        if leg is not None:
+            rider.road_class = leg.road_class
+        if rider.battery_pct is not None:
+            rider.battery_pct = max(0.0, rider.battery_pct - moved / 1000 * BATTERY_PCT_PER_KM)
+        if not path.done:
+            return []
+        rider.path = None
+        return self._arrive(rider)
+
+    def _arrive(self, rider: Rider) -> list[Event]:
+        if rider.purpose == "drop":
+            rider.node = rider.target.drop_node
+            rider.failing = not rider.target.attempted and self._customer_absent()
+            wait = NOT_HOME_WAIT_S if rider.failing else self.rng.randint(*DWELL_S)
+            rider.state = RiderState.SERVING
+            rider.until = self.clock.now + timedelta(seconds=wait)
+            return []
+        rider.node = self.hub_node
+        for order in [o for o in rider.orders if o.status is OrderStatus.CARRIED]:
+            order.status, order.rider_id = OrderStatus.PLACED, None
+            rider.orders.remove(order)
+        if rider.orders:
+            self._start_prep(rider)
+        else:
+            rider.state = RiderState.IDLE
+        return []
+
+    def _customer_absent(self) -> bool:
+        return self.rng.random() < self.base_not_home_rate
+
+    def _finish_drop(self, rider: Rider) -> list[Event]:
+        order = rider.target
+        if rider.failing:
+            order.attempted = True
+            event = self._emit(
+                "order.attempt_failed",
+                rider.rider_id,
+                order.order_id,
+                {"rider_id": rider.rider_id, "reason": "customer_not_home"},
+            )
+        else:
+            order.status = OrderStatus.DELIVERED
+            rider.orders.remove(order)
+            event = self._emit(
+                "order.delivered", rider.rider_id, order.order_id, {"rider_id": rider.rider_id}
+            )
+        self._plan_next(rider)
+        return [event]

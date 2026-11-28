@@ -6,6 +6,8 @@ from enum import Enum
 
 from clm_shared.fleet import RiderSpec
 
+from .movement import Path
+
 
 class OrderStatus(Enum):
     PLACED = "placed"
@@ -49,6 +51,12 @@ class Rider:
     speed_kmh: float = 0.0
     state: RiderState = RiderState.IDLE
     orders: list[Order] = field(default_factory=list)
+    node: int = 0
+    path: Path | None = None
+    purpose: str = "return"
+    target: Order | None = None
+    until: datetime | None = None
+    failing: bool = False
 
     @property
     def rider_id(self) -> str:
