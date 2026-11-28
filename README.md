@@ -1,5 +1,133 @@
 # Certain Last Mile
 
-Real-time operations pipeline for a quick-commerce hub in T. Nagar, Chennai. A simulator emits rider and order events, Condense transforms derive stuck, overload and at-risk signals, and a dispatcher dashboard shows suggested reassignments.
+A real-time control tower for a quick-commerce dark store in T. Nagar, Chennai. It watches every rider and order as events stream through Condense. It flags trouble before a promise is missed, proposes reassignments with a plain-language "why", and can dispatch on its own.
 
-Setup instructions coming.
+Built for Configure 2026, track **Logistics and Last-Mile Optimization**.
+
+## The problem
+
+A dispatcher at a 10-minute-delivery hub juggles 15 riders on mixed vehicles in some of Chennai's densest streets. When it rains, Anna Salai jams, a rider gets a puncture or a lunch rush hits, they find out from an angry customer, not from a screen. Naive "nearest free rider" dispatch also puts a 20 kg order on a bike built for 12.
+
+Certain Last Mile turns the raw stream of GPS pings and order events into three answers, live:
+
+1. **What is going wrong right now?** Stuck riders, overloaded vehicles, orders that will miss their promise.
+2. **What should I do about it?** At most three suggestions at a time, each with the minutes it saves.
+3. **Why?** Every suggestion and alert shows its causes, the constraints it respects and the alternatives it beat.
+
+## What runs on Condense
+
+Eight services run in the team's Condense Core workspace (region centralindia), chained over the hackathon Kafka cluster:
+
+```
+simulator ─▶ field.events ─▶ geo-tracker ─▶ geo ─▶ stuck-detector ─▶ stuck ─▶ load-guard ─▶ load
+                ▲                                                                            │
+     dispatch.commands                                                                       ▼
+                ▲                     ops.events ◀─ alert-router ◀─ plan ◀─ dispatch-optimizer ◀─ eta ◀─ eta-engine
+                │                         │
+                └──── dispatch-api ◀──────┘──▶ WebSocket ─▶ Next.js + Carbon dashboard
+```
+
+| Service | Condense type | What it adds |
+|---|---|---|
+| simulator | Input connector | 15 riders on the real OpenStreetMap road graph of T. Nagar, with orders that have weight and volume, a lunch peak, store hours and five scenarios. It also applies dispatcher commands |
+| geo-tracker | Transform | Hub and drop geofences and the rider state machine |
+| stuck-detector | Transform | A rider stationary away from the hub or a drop for 3+ minutes |
+| load-guard | Transform | Load against vehicle capacity (kg and litres), overload alerts and split suggestions |
+| eta-engine | Transform | Road speeds learned online from live GPS per road class and hour, an ETA per order, at-risk events |
+| dispatch-optimizer | Transform | OR-Tools routing (soft promise windows, capacity, allowed vehicles, 300 ms budget). Suggest mode proposes; Auto mode assigns |
+| alert-router | Transform | Deduplicated dispatcher alerts with severity and causes |
+| dispatch-api | Transform with HTTPS | Live snapshot, WebSocket feed and command intake for the dashboard |
+
+Every transform passes upstream events through unchanged and appends its own derived events, so each topic is a complete, replayable view of the hub at that stage.
+
+**Working within the 5-application limit.** The workspace allows five applications. The four transforms published first each have their own app. eta-engine, dispatch-optimizer and dispatch-api run from one multi-role runtime image ([runtime/](runtime/)). It holds every service, and a `ROLE` variable picks which one starts. That image is published as a version of an existing app and deployed once per role.
+
+## The dashboard
+
+- **Rider lanes (Gantt):** each rider's next drops against their promise times, coloured on time, tight or late, with load bars.
+- **Map:** riders on real roads, hub and drops, plus the road speeds learned right now.
+- **KPI strip:** on-time %, at-risk orders, active, idle and stuck riders, overloaded vehicles.
+- **Suggestions:** at most three at a time, each with Accept / Dismiss / Why. Accepting publishes a command to Kafka, and the simulator applies it.
+- **At-risk and Alerts tabs**, plus a **Scenarios** drawer: Rain, Jam on Anna Salai, Puncture (pick the rider), Lunch surge, Customer not home.
+- **Suggest / Auto** dispatch mode and a 1x / 5x / 10x simulation speed.
+
+Without `NEXT_PUBLIC_DISPATCH_URL` the dashboard runs on built-in demo data and labels itself "Demo data".
+
+## Run it locally
+
+Requires Python 3.11+ and Node 20+.
+
+```bash
+python -m venv .venv
+.venv/Scripts/pip install -r requirements.txt -r requirements-dev.txt   # Windows
+# .venv/bin/pip install ...                                            # macOS / Linux
+
+# Whole pipeline in one process on an in-memory bus, API on :8090
+.venv/Scripts/python scripts/run_local_stack.py --serve --port 8090
+
+# Naive versus Auto dispatch on the same seed
+.venv/Scripts/python scripts/run_local_stack.py --compare --minutes 60 --scenario puncture@15
+
+cd web
+npm install
+echo NEXT_PUBLIC_DISPATCH_URL=http://localhost:8090 > .env.local
+npm run dev          # http://localhost:3200
+```
+
+To run against Kafka instead, copy `.env.example` to `.env`, fill in the broker credentials and start any app with `BUS=kafka`. Each app reads `IN_TOPICS`, `OUT_TOPIC` and `GROUP`. The `TOPIC_PREFIX` value is added to topic and consumer-group names.
+
+### Deploying to Condense
+
+`python scripts/package_app.py <app>` writes `dist/<app>.tar.gz` (the app, shared code, road graph and a root Dockerfile) and `dist/<app>.env.json`. Upload the bundle into a Condense custom application's workspace and the variables through **Add Variables → Upload JSON**, then publish. `python scripts/package_app.py runtime` builds the multi-role image. `dist/` is gitignored because the env file carries credentials.
+
+## Configuration
+
+| Variable | Used by | Meaning |
+|---|---|---|
+| `BUS` | all | `kafka` (default), `nats` or `memory` |
+| `KAFKA_BOOTSTRAP`, `KAFKA_USERNAME`, `KAFKA_PASSWORD`, `KAFKA_SECURITY_PROTOCOL`, `KAFKA_SASL_MECHANISM` | all | Broker connection; the password is a secret |
+| `TOPIC_PREFIX` | all | Team prefix for topics and consumer groups |
+| `IN_TOPICS`, `OUT_TOPIC`, `GROUP` | transforms | Logical topics and consumer group |
+| `ROLE` | runtime image | Which service to start |
+| `SIM_SEED`, `SIM_SPEED`, `SIM_START`, `SIM_CLOSE`, `RIDER_COUNT` | simulator | Repeatable seed, speed, opening time, closing time (`off` disables), fleet size |
+| `PORT`, `CORS_ORIGIN`, `GROUP` | dispatch-api | HTTP port, allowed dashboard origins, consumer group override |
+| `NEXT_PUBLIC_DISPATCH_URL` | web | dispatch-api base URL |
+
+## Results, honestly
+
+Measured with `--compare` over 6 seeds, 60 simulated minutes each, with a puncture at 15 minutes, a lunch surge at 20 and an Anna Salai jam at 25:
+
+| | On time | Late orders | Mean lateness |
+|---|---|---|---|
+| Naive nearest-rider dispatch | 92.5% | 14 of 187 | 2.95 min |
+| Auto (OR-Tools) | 85.2% | 27 of 182 | 2.39 min |
+
+- Auto keeps every vehicle within capacity and cuts mean lateness.
+- Naive scores higher on time partly because it rides bulk orders on bikes beyond their capacity, which a real hub cannot do.
+- Closing the on-time gap is the next piece of work.
+- Suggest mode is the default: the dispatcher stays in charge and the optimizer explains each move.
+
+## Tests
+
+```bash
+.venv/Scripts/python -m pytest -q     # about 400 tests: simulator, every transform, API, runtime, packaging
+.venv/Scripts/ruff check .
+cd web && npm test                    # Vitest: dashboard logic and components
+```
+
+## Repository layout
+
+```
+apps/<service>/     one folder per Condense service: main.py, Dockerfile, requirements.txt
+shared/clm_shared/  event envelope, bus adapters, road graph, speed model, policy
+runtime/            multi-role image for the Condense application limit
+data/               T. Nagar drive graph extracted from OpenStreetMap
+web/                Next.js + IBM Carbon dashboard
+scripts/            graph extraction, local stack, Condense packaging
+tests/              pytest suite
+planning/           research, architecture, design and backlog
+```
+
+## Data and licences
+
+Road data © OpenStreetMap contributors, available under the Open Database Licence (ODbL); see [data/NOTICE](data/NOTICE). Map tiles © OpenStreetMap contributors. Code is MIT licensed; see [LICENSE](LICENSE).
