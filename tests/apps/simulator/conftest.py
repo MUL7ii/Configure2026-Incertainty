@@ -9,8 +9,9 @@ SIM_DIR = ROOT / "apps" / "simulator"
 if str(SIM_DIR) not in sys.path:
     sys.path.insert(0, str(SIM_DIR))
 
-from clm_shared.roads import RoadNetwork  # noqa: E402
 from sim_helpers import START  # noqa: E402
+
+from clm_shared.roads import RoadNetwork  # noqa: E402
 
 
 @pytest.fixture(scope="session")
