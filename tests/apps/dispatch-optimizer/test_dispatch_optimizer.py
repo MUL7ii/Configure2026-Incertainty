@@ -246,3 +246,98 @@ def test_greedy_fallback_when_solver_gives_up(make):
 def test_solve_time_is_recorded(opt, road_net):
     rescue_setup(opt, road_net)
     assert 0 < opt.last_solve_ms < 1500
+
+
+def test_auto_mode_requeues_an_order_after_a_failed_attempt(opt):
+    auto_world(opt)
+    feed(opt, [place("O1", TEYNAMPET, 1800, t=10), assign("O1", "R1", 11), pick("O1", "R1", 12)])
+    feed(opt, positions([14, 30], ["R1", "R2", "R14"]))
+    feed(
+        opt, [ev("order.attempt_failed", 40, "R1", "O1", rider_id="R1", reason="customer_not_home")]
+    )
+    out = kinds(feed(opt, positions([300, 330], ["R1", "R2", "R14"])), "dispatch.assignment")
+    assert [e.data["order_id"] for e in out] == ["O1"]
+
+
+def test_auto_mode_retries_an_assignment_the_simulator_never_confirmed(opt):
+    auto_world(opt)
+    feed(opt, [place("O1", TEYNAMPET, 1800, t=10)])
+    first = kinds(feed(opt, positions([12, 26], ["R1", "R2", "R14"])), "dispatch.assignment")
+    assert len(first) == 1
+    retry = kinds(feed(opt, positions([100, 130], ["R1", "R2", "R14"])), "dispatch.assignment")
+    assert [e.data["order_id"] for e in retry] == ["O1"]
+
+
+def carry_all(opt, riders=("R1", "R2", "R14")):
+    events = []
+    for i, rider in enumerate(riders):
+        events += [place(f"C{i}", TEYNAMPET, 3000, t=6), assign(f"C{i}", rider, 7)]
+        events += [pick(f"C{i}", rider, 8)]
+    feed(opt, events)
+
+
+def test_auto_mode_holds_orders_while_every_rider_is_carrying(opt):
+    auto_world(opt)
+    carry_all(opt)
+    feed(opt, [place("O1", NANDANAM, 1800, t=10)])
+    assert (
+        kinds(feed(opt, positions([12, 26, 40], ["R1", "R2", "R14"])), "dispatch.assignment") == []
+    )
+
+
+def test_auto_mode_assigns_a_held_order_once_a_rider_is_free(opt):
+    auto_world(opt)
+    carry_all(opt)
+    feed(opt, [place("O1", NANDANAM, 1800, t=10)])
+    feed(opt, positions([12, 26], ["R1", "R2", "R14"]))
+    feed(opt, [ev("order.delivered", 30, "R2", "C1", rider_id="R2")])
+    out = kinds(feed(opt, positions([45, 60], ["R1", "R2", "R14"])), "dispatch.assignment")
+    assert [(e.data["order_id"], e.data["rider_id"]) for e in out] == [("O1", "R2")]
+
+
+def corridor_travel(opt, road_net, jam_params=None):
+    from clm_shared.places import ANNA_SALAI_POLYLINE
+
+    feed(opt, [register("R1"), pos(1, "R1")])
+    if jam_params is not None:
+        feed(opt, [ev("scenario.started", 2, name="jam", params=jam_params)])
+    feed(opt, [place("O1", TEYNAMPET, 3000, t=3), assign("O1", "R1", 4)])
+    problem = opt._problem(at(10), auto=False)
+    a = road_net.nearest_node(*ANNA_SALAI_POLYLINE[0])
+    b = road_net.nearest_node(*ANNA_SALAI_POLYLINE[-1])
+    return problem.travel(a, b)
+
+
+def test_travel_times_slow_down_on_the_corridor_while_a_jam_is_active(make, road_net):
+    free = corridor_travel(make(), road_net)
+    jammed = corridor_travel(make(), road_net, {})
+    assert jammed > free * 1.1
+
+
+def test_jam_factor_param_changes_the_slowdown(make, road_net):
+    mild = corridor_travel(make(), road_net, {"factor": 0.8})
+    heavy = corridor_travel(make(), road_net, {"factor": 0.2})
+    assert heavy > mild
+
+
+def test_jam_end_restores_free_travel_times(make, road_net):
+    opt = make()
+    free = corridor_travel(make(), road_net)
+    corridor_travel(opt, road_net, {})
+    feed(opt, [ev("scenario.ended", 20, name="jam")])
+    from clm_shared.places import ANNA_SALAI_POLYLINE
+
+    a = road_net.nearest_node(*ANNA_SALAI_POLYLINE[0])
+    b = road_net.nearest_node(*ANNA_SALAI_POLYLINE[-1])
+    assert opt._problem(at(30), auto=False).travel(a, b) == pytest.approx(free)
+
+
+def test_auto_mode_caps_orders_per_rider_in_one_batch(make):
+    opt = make()
+    events = [register("R1"), command_mode("auto"), pos(10, "R1")]
+    events += [place(f"O{i}", TEYNAMPET, 3000, t=10) for i in range(8)]
+    feed(opt, events)
+    feed(opt, [pos(12, "R1")])
+    out = kinds(feed(opt, [pos(26, "R1")]), "dispatch.assignment")
+    assert 0 < len(out) <= 3
+    assert {e.data["rider_id"] for e in out} == {"R1"}

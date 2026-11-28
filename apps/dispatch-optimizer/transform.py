@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -12,8 +13,8 @@ from solver import Order, Plan, Problem, Rider
 from clm_shared.derive import derive
 from clm_shared.envelope import IST, Event
 from clm_shared.fleet import Vehicle, can_carry
-from clm_shared.places import HUB, Hub
-from clm_shared.policy import OVERLOAD_WAIT_S, STUCK_HOLD_S
+from clm_shared.places import ANNA_SALAI_BUFFER_M, ANNA_SALAI_POLYLINE, HUB, Hub
+from clm_shared.policy import DEFAULT_JAM_FACTOR, OVERLOAD_WAIT_S, STUCK_HOLD_S
 from clm_shared.roads import RoadNetwork
 
 log = logging.getLogger("clm.optimizer")
@@ -25,6 +26,11 @@ SUGGESTION_TTL_S = 120.0
 AUTO_EVERY_S = 15.0
 UNREACHABLE_S = 3 * 3600.0
 CACHE_LIMIT = 400
+AUTO_MARGIN_S = 300.0
+AUTO_MAX_STOPS = 2
+BULK_CAPACITY_KG = 100.0
+CLAIM_RETRY_S = 60.0
+REQUEUE_PAD_S = 30.0
 
 SolveFn = Callable[..., Plan | None]
 
@@ -48,6 +54,8 @@ class _Order:
     bulk: bool
     rider: str | None = None
     picked: bool = False
+    claimed: datetime | None = None
+    retry_at: datetime | None = None
 
 
 @dataclass
@@ -61,17 +69,20 @@ class _Travel:
     network: RoadNetwork
     hour: int
     rain: bool
+    jam_edges: dict[tuple[int, int], float] | None = None
     cache: dict[tuple, dict[int, float]] = field(default_factory=dict)
 
     def __call__(self, a: int, b: int) -> float:
         if a == b:
             return 0.0
-        key = (a, self.hour, self.rain)
+        key = (a, self.hour, self.rain, bool(self.jam_edges))
         times = self.cache.get(key)
         if times is None:
             if len(self.cache) > CACHE_LIMIT:
                 self.cache.clear()
-            times = self.cache[key] = self.network.travel_times_from(a, self.hour, self.rain)
+            times = self.cache[key] = self.network.travel_times_from(
+                a, self.hour, self.rain, self.jam_edges
+            )
         return times.get(b, UNREACHABLE_S)
 
 
@@ -91,12 +102,16 @@ class DispatchOptimizer:
         self._orders: dict[str, _Order] = {}
         self._at_risk: set[str] = set()
         self._rain = False
+        self._jam: float | None = None
+        self._corridor: dict[tuple[int, int], float] | None = None
         self._mode = "suggest"
         self._trigger_at: datetime | None = None
         self._last_auto: datetime | None = None
         self._open: dict[str, _Suggestion] = {}
         self._counter = 0
         self.last_solve_ms = 0.0
+        self.solves = 0
+        self.fallbacks = 0
 
     def handle(self, event: Event) -> list[Event]:
         out = self._ingest(event)
@@ -140,13 +155,16 @@ class DispatchOptimizer:
                 order = self._orders.get(event.order_id)
                 if order is not None:
                     order.rider = data.get("rider_id") or event.rider_id
+                    order.claimed = None
             case "order.picked_up":
                 order = self._orders.get(event.order_id)
                 if order is not None:
                     order.picked = True
-            case "order.delivered" | "order.attempt_failed":
+            case "order.delivered":
                 self._orders.pop(event.order_id, None)
                 self._at_risk.discard(event.order_id)
+            case "order.attempt_failed":
+                self._requeue(event)
             case "order.at_risk":
                 self._at_risk.add(event.order_id)
                 self._arm(event.sim_ts)
@@ -171,8 +189,13 @@ class DispatchOptimizer:
                 if rider is not None:
                     rider.overloaded = bool(data.get("overloaded"))
             case "scenario.started" | "scenario.ended":
+                started = event.type == "scenario.started"
                 if data.get("name") == "rain":
-                    self._rain = event.type == "scenario.started"
+                    self._rain = started
+                elif data.get("name") == "jam":
+                    params = data.get("params") or {}
+                    factor = params.get("factor", params.get("jam_factor", DEFAULT_JAM_FACTOR))
+                    self._jam = float(factor) if started else None
             case "command.dispatch_mode":
                 self._mode = data["mode"]
                 self._trigger_at = None
@@ -181,6 +204,20 @@ class DispatchOptimizer:
             case "command.dismiss_suggestion":
                 return self._close(event, data["suggestion_id"], "dismissed")
         return []
+
+    def _requeue(self, event: Event) -> None:
+        self._at_risk.discard(event.order_id)
+        order, rider = self._orders.get(event.order_id), self._riders.get(event.rider_id)
+        if order is None:
+            return
+        back = 0.0
+        if rider is not None and rider.node >= 0:
+            times = self._net.travel_times_from(
+                rider.node, event.sim_ts.astimezone(IST).hour, self._rain
+            )
+            back = times.get(self._hub_node, 0.0)
+        order.rider, order.picked, order.claimed = None, False, None
+        order.retry_at = event.sim_ts + timedelta(seconds=back + REQUEUE_PAD_S)
 
     def _arm(self, now: datetime) -> None:
         if self._trigger_at is None:
@@ -204,6 +241,7 @@ class DispatchOptimizer:
         return out
 
     def _problem(self, now: datetime, auto: bool) -> Problem:
+        carrying = {o.rider for o in self._orders.values() if o.rider and o.picked}
         riders = [
             Rider(
                 rid,
@@ -213,6 +251,8 @@ class DispatchOptimizer:
                 r.vehicle,
                 self._hold(r, now),
                 r.stuck_since is not None,
+                auto and rid in carrying,
+                auto and r.vehicle.cap_kg >= BULK_CAPACITY_KG,
             )
             for rid, r in sorted(self._riders.items())
             if r.vehicle is not None and r.node >= 0
@@ -229,12 +269,20 @@ class DispatchOptimizer:
                 if o.rider not in known:
                     continue
                 movable = not o.picked or o.rider in stuck
-            due = (o.promise - now).total_seconds()
+            due = (o.promise - now).total_seconds() - (AUTO_MARGIN_S if auto else 0.0)
             orders.append(
                 Order(oid, o.drop, due, o.kg, o.litres, o.bulk, o.rider, o.picked, movable)
             )
-        travel = _Travel(self._net, now.astimezone(IST).hour, self._rain)
+        travel = _Travel(self._net, now.astimezone(IST).hour, self._rain, self._jam_edges())
         return Problem(riders, orders, self._hub_node, travel)
+
+    def _jam_edges(self) -> dict[tuple[int, int], float] | None:
+        if not self._jam:
+            return None
+        if self._corridor is None:
+            edges = self._net.edges_near_polyline(ANNA_SALAI_POLYLINE, ANNA_SALAI_BUFFER_M)
+            self._corridor = dict.fromkeys(edges, 1.0)
+        return dict.fromkeys(self._corridor, self._jam)
 
     @staticmethod
     def _hold(rider: _Rider, now: datetime) -> float:
@@ -245,7 +293,9 @@ class DispatchOptimizer:
     def _run(self, problem: Problem) -> Plan:
         started = time.perf_counter()
         plan = self._solve(problem, time_limit_ms=self._limit)
+        self.solves += 1
         if plan is None:
+            self.fallbacks += 1
             log.info("solver returned no plan, using greedy")
             plan = solving.greedy(problem)
         self.last_solve_ms = (time.perf_counter() - started) * 1000
@@ -333,6 +383,14 @@ class DispatchOptimizer:
         }
         return derive(event, "dispatch.suggestion", data=data)
 
+    @staticmethod
+    def _unclaimed(order: _Order, now: datetime) -> bool:
+        if order.rider is not None:
+            return False
+        if order.retry_at is not None and now < order.retry_at:
+            return False
+        return order.claimed is None or (now - order.claimed).total_seconds() >= CLAIM_RETRY_S
+
     def _auto(self, event: Event) -> list[Event]:
         now = event.sim_ts
         if self._last_auto is None:
@@ -341,17 +399,24 @@ class DispatchOptimizer:
         if not self._due(now, self._last_auto, AUTO_EVERY_S):
             return []
         self._last_auto = now
-        waiting = [oid for oid, o in self._orders.items() if o.rider is None]
+        waiting = [oid for oid, o in self._orders.items() if self._unclaimed(o, now)]
         if not waiting:
             return []
         problem = self._problem(now, auto=True)
         plan = self._run(problem)
+        room = defaultdict(lambda: AUTO_MAX_STOPS)
+        for o in self._orders.values():
+            if o.rider is not None:
+                room[o.rider] -= 1
         out: list[Event] = []
-        for oid in sorted(waiting):
-            placement = plan.get(oid)
-            if placement is None:
+        due = {o.id: o.due_s for o in problem.orders}
+        placed = sorted((due[oid], oid) for oid in waiting if oid in plan)
+        for _, oid in placed:
+            placement = plan[oid]
+            if room[placement.rider] <= 0:
                 continue
-            self._orders[oid].rider = placement.rider
+            room[placement.rider] -= 1
+            self._orders[oid].claimed = now
             data = {"order_id": oid, "rider_id": placement.rider, "mode": "auto"}
             out.append(
                 derive(
