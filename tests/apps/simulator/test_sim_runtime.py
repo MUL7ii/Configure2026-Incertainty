@@ -1,6 +1,6 @@
 import logging
 import threading
-from datetime import datetime
+from datetime import datetime, time
 
 import pytest
 from sim_helpers import FakeSink, command, make_order
@@ -25,6 +25,14 @@ def test_config_defaults_start_at_half_past_eleven_ist_today():
     cfg = SimConfig.from_env({}, now)
     assert cfg.start == datetime(2026, 11, 29, 11, 30, tzinfo=IST)
     assert (cfg.seed, cfg.speed, cfg.rider_count) == (42, 5.0, 15)
+    assert (cfg.open_at, cfg.close_at) == (time(11, 30), time(23, 0))
+
+
+def test_config_reads_store_hours_and_can_switch_them_off():
+    now = datetime(2026, 11, 29, 3, 0, tzinfo=IST)
+    cfg = SimConfig.from_env({"SIM_START": "09:00", "SIM_CLOSE": "21:15"}, now)
+    assert (cfg.open_at, cfg.close_at) == (time(9, 0), time(21, 15))
+    assert SimConfig.from_env({"SIM_CLOSE": "off"}, now).close_at is None
 
 
 def test_config_reads_environment():

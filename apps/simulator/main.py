@@ -39,7 +39,15 @@ def main(env: Mapping[str, str] = os.environ, *, ticks: int | None = None) -> No
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     cfg = SimConfig.from_env(env, datetime.now(UTC))
     net = RoadNetwork.load(graph_path(env))
-    world = World(net, seed=cfg.seed, start=cfg.start, speed=cfg.speed, rider_count=cfg.rider_count)
+    world = World(
+        net,
+        seed=cfg.seed,
+        start=cfg.start,
+        speed=cfg.speed,
+        rider_count=cfg.rider_count,
+        open_at=cfg.open_at,
+        close_at=cfg.close_at,
+    )
     bus = make_bus(env)
     commands = ThreadedCommandSource(
         lambda: bus.consume(

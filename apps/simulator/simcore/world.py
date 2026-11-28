@@ -3,7 +3,7 @@ from __future__ import annotations
 import random
 from collections import OrderedDict
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 
 from clm_shared.envelope import DEFAULT_HUB_ID, Event, make_event
 from clm_shared.fleet import BIKE, RiderSpec, default_fleet
@@ -46,6 +46,8 @@ class World:
         demand: bool = True,
         base_not_home_rate: float = 0.03,
         wall_now: Callable[[], datetime] | None = None,
+        open_at: time | None = None,
+        close_at: time | None = None,
     ) -> None:
         self.net = net
         self.hub_node = net.nearest_node(HUB.lat, HUB.lon)
@@ -74,6 +76,7 @@ class World:
         self._suggestions: OrderedDict[str, list[dict]] = OrderedDict()
         self._jam_edges: set[tuple[int, int]] | None = None
         self._elapsed_s = 0
+        self._hours = (open_at or start.time(), close_at) if close_at else None
 
     @property
     def elapsed_s(self) -> int:
@@ -100,7 +103,7 @@ class World:
         events.extend(self._ended(s) for s in self.board.expire(self.clock.now))
         if self._elapsed_s % REGISTER_EVERY_S == 0:
             events.extend(self._registered())
-        if self._demand:
+        if self._demand and self.is_open():
             events.extend(self._new_orders())
         if self.mode == "suggest":
             events.extend(self._naive_dispatch())
@@ -108,7 +111,36 @@ class World:
         events.extend(self._positions())
         self.clock.tick()
         self._elapsed_s += 1
+        if not self.is_open() and self._drained():
+            self.clock.now = self._next_opening()
         return events
+
+    def is_open(self) -> bool:
+        return self.is_open_at(self.clock.now)
+
+    def is_open_at(self, moment: datetime) -> bool:
+        if self._hours is None:
+            return True
+        open_at, close_at = self._hours
+        now = moment.astimezone(self.clock.now.tzinfo).time()
+        if open_at <= close_at:
+            return open_at <= now < close_at
+        return now >= open_at or now < close_at
+
+    def _drained(self) -> bool:
+        busy = any(o.status is not OrderStatus.DELIVERED for o in self.orders.values())
+        return (
+            not busy
+            and not self._outbox
+            and all(r.state is RiderState.IDLE for r in self.riders.values())
+        )
+
+    def _next_opening(self) -> datetime:
+        open_at = self._hours[0]
+        candidate = self.clock.now.replace(
+            hour=open_at.hour, minute=open_at.minute, second=open_at.second, microsecond=0
+        )
+        return candidate if candidate > self.clock.now else candidate + timedelta(days=1)
 
     def handle(self, event: Event) -> None:
         data = event.data
