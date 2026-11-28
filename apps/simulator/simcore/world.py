@@ -75,6 +75,26 @@ class World:
         self._jam_edges: set[tuple[int, int]] | None = None
         self._elapsed_s = 0
 
+    @property
+    def elapsed_s(self) -> int:
+        return self._elapsed_s
+
+    def summary(self) -> str:
+        orders = list(self.orders.values())
+        by_status = {st: sum(1 for o in orders if o.status is st) for st in OrderStatus}
+        states = {st: sum(1 for r in self.riders.values() if r.state is st) for st in RiderState}
+        failed = sum(1 for o in orders if o.attempted)
+        scenarios = ",".join(self.board.active) or "-"
+        return (
+            f"sim {self.clock.now:%H:%M:%S} x{self.clock.speed:g} mode={self.mode} "
+            f"orders placed={len(orders)} waiting={by_status[OrderStatus.PLACED]} "
+            f"assigned={by_status[OrderStatus.ASSIGNED]} carried={by_status[OrderStatus.CARRIED]} "
+            f"delivered={by_status[OrderStatus.DELIVERED]} failed_attempts={failed} "
+            f"riders idle={states[RiderState.IDLE]} prep={states[RiderState.PREP]} "
+            f"riding={states[RiderState.RIDING]} serving={states[RiderState.SERVING]} "
+            f"scenarios={scenarios}"
+        )
+
     def step(self) -> list[Event]:
         events, self._outbox = self._outbox, []
         events.extend(self._ended(s) for s in self.board.expire(self.clock.now))
