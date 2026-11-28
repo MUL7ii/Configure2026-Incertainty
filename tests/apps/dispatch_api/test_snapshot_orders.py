@@ -6,8 +6,12 @@ PROMISE = at(1800).isoformat()
 
 def place(state: SnapshotState, order_id: str = "O1", t: float = 0, **over) -> None:
     data = dict(
-        drop={"lat": 13.05, "lon": 80.22}, locality="Kodambakkam", promise_ts=PROMISE,
-        weight_kg=3.2, volume_l=9, bulk=False,
+        drop={"lat": 13.05, "lon": 80.22},
+        locality="Kodambakkam",
+        promise_ts=PROMISE,
+        weight_kg=3.2,
+        volume_l=9,
+        bulk=False,
     )
     state.apply(ev("order.placed", t, order=order_id, **{**data, **over}))
 
@@ -61,8 +65,9 @@ def test_failed_attempt_marks_order_failed():
     state = SnapshotState()
     place(state)
     state.apply(ev("order.assigned", 10, "R7", "O1", rider_id="R7", by="naive"))
-    state.apply(ev("order.attempt_failed", 300, "R7", "O1", rider_id="R7",
-                   reason="customer_not_home"))
+    state.apply(
+        ev("order.attempt_failed", 300, "R7", "O1", rider_id="R7", reason="customer_not_home")
+    )
 
     assert order_of(state)["status"] == "failed"
     assert state.to_dict()["riders"][0]["orders"] == []
@@ -72,8 +77,19 @@ def test_eta_event_sets_eta_slack_risk_and_causes():
     state = SnapshotState()
     place(state)
     causes = [{"cause": "traffic", "seconds": 180}]
-    state.apply(ev("order.eta", 30, "R7", "O1", eta_ts=at(2000).isoformat(), promise_ts=PROMISE,
-                   slack_s=-200, at_risk=True, causes=causes))
+    state.apply(
+        ev(
+            "order.eta",
+            30,
+            "R7",
+            "O1",
+            eta_ts=at(2000).isoformat(),
+            promise_ts=PROMISE,
+            slack_s=-200,
+            at_risk=True,
+            causes=causes,
+        )
+    )
 
     order = order_of(state)
     assert order["eta_ts"] == at(2000).isoformat() and order["slack_s"] == -200
@@ -83,8 +99,9 @@ def test_eta_event_sets_eta_slack_risk_and_causes():
 def test_at_risk_and_recovered_events_toggle_flag():
     state = SnapshotState()
     place(state)
-    state.apply(ev("order.at_risk", 30, "R7", "O1", slack_s=-90,
-                   causes=[{"cause": "stuck", "seconds": 90}]))
+    state.apply(
+        ev("order.at_risk", 30, "R7", "O1", slack_s=-90, causes=[{"cause": "stuck", "seconds": 90}])
+    )
     assert order_of(state)["at_risk"] is True
     assert order_of(state)["causes"] == [{"cause": "stuck", "seconds": 90}]
 
@@ -94,8 +111,19 @@ def test_at_risk_and_recovered_events_toggle_flag():
 
 def test_eta_for_unseen_order_creates_a_stub():
     state = SnapshotState()
-    state.apply(ev("order.eta", 30, "R7", "O9", eta_ts=at(900).isoformat(),
-                   promise_ts=PROMISE, slack_s=900, at_risk=False, causes=[]))
+    state.apply(
+        ev(
+            "order.eta",
+            30,
+            "R7",
+            "O9",
+            eta_ts=at(900).isoformat(),
+            promise_ts=PROMISE,
+            slack_s=900,
+            at_risk=False,
+            causes=[],
+        )
+    )
 
     assert order_of(state, "O9")["promise_ts"] == PROMISE
 

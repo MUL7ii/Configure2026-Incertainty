@@ -3,9 +3,19 @@ from support import at, ev
 
 
 def order_flow(state, oid, rider, by, delivered_at, promise_at=1800, assigned_at=1):
-    state.apply(ev("order.placed", 0, order=oid, drop={"lat": 13.0, "lon": 80.2},
-                   locality="X", promise_ts=at(promise_at).isoformat(), weight_kg=1,
-                   volume_l=1, bulk=False))
+    state.apply(
+        ev(
+            "order.placed",
+            0,
+            order=oid,
+            drop={"lat": 13.0, "lon": 80.2},
+            locality="X",
+            promise_ts=at(promise_at).isoformat(),
+            weight_kg=1,
+            volume_l=1,
+            bulk=False,
+        )
+    )
     state.apply(ev("order.assigned", assigned_at, rider, oid, rider_id=rider, by=by))
     if delivered_at is not None:
         state.apply(ev("order.delivered", delivered_at, rider, oid, rider_id=rider))
@@ -17,8 +27,15 @@ def kpis(state):
 
 def test_empty_state_has_zeroed_kpis():
     assert kpis(SnapshotState()) == {
-        "on_time_pct": 100.0, "delivered": 0, "late": 0, "open_orders": 0, "at_risk": 0,
-        "riders_active": 0, "riders_idle": 0, "riders_stuck": 0, "overloaded": 0,
+        "on_time_pct": 100.0,
+        "delivered": 0,
+        "late": 0,
+        "open_orders": 0,
+        "at_risk": 0,
+        "riders_active": 0,
+        "riders_idle": 0,
+        "riders_stuck": 0,
+        "overloaded": 0,
     }
 
 
@@ -63,7 +80,10 @@ def test_rider_activity_buckets_sum_to_fleet():
 
     k = kpis(state)
     assert (k["riders_active"], k["riders_idle"], k["riders_stuck"], k["overloaded"]) == (
-        1, 2, 1, 1,
+        1,
+        2,
+        1,
+        1,
     )
 
 
@@ -76,7 +96,8 @@ def test_naive_vs_auto_splits_on_time_by_assigner():
     order_flow(state, "O5", "R2", "auto", delivered_at=2500)
 
     assert state.to_dict()["naive_vs_auto"] == {
-        "naive_on_time_pct": 50.0, "auto_on_time_pct": 66.7,
+        "naive_on_time_pct": 50.0,
+        "auto_on_time_pct": 66.7,
     }
 
 

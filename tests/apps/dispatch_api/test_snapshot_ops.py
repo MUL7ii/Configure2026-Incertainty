@@ -2,15 +2,26 @@ from state import SnapshotState
 from support import at, ev
 
 EXPLAIN = {
-    "late_before_s": 600, "late_after_s": 120,
-    "constraints_ok": ["capacity", "vehicle_type", "promise"], "alternatives": 12,
+    "late_before_s": 600,
+    "late_after_s": 120,
+    "constraints_ok": ["capacity", "vehicle_type", "promise"],
+    "alternatives": 12,
 }
 
 
 def suggest(state: SnapshotState, sid: str = "S4", t: float = 10) -> None:
-    state.apply(ev("dispatch.suggestion", t, suggestion_id=sid, kind="reassign",
-                   moves=[{"order_id": "O30", "from": "R6", "to": "R15", "saves_s": 480}],
-                   saves_s=480, reason="R6 is stuck", explain=EXPLAIN))
+    state.apply(
+        ev(
+            "dispatch.suggestion",
+            t,
+            suggestion_id=sid,
+            kind="reassign",
+            moves=[{"order_id": "O30", "from": "R6", "to": "R15", "saves_s": 480}],
+            saves_s=480,
+            reason="R6 is stuck",
+            explain=EXPLAIN,
+        )
+    )
 
 
 def ids(state: SnapshotState) -> list[str]:
@@ -23,9 +34,13 @@ def test_suggestion_is_listed_with_contract_fields():
 
     only = state.to_dict()["suggestions"][0]
     assert only == {
-        "suggestion_id": "S4", "kind": "reassign", "saves_s": 480, "reason": "R6 is stuck",
+        "suggestion_id": "S4",
+        "kind": "reassign",
+        "saves_s": 480,
+        "reason": "R6 is stuck",
         "moves": [{"order_id": "O30", "from": "R6", "to": "R15", "saves_s": 480}],
-        "explain": EXPLAIN, "created_ts": at(10).isoformat(),
+        "explain": EXPLAIN,
+        "created_ts": at(10).isoformat(),
     }
 
 
@@ -51,15 +66,29 @@ def test_accept_and_dismiss_commands_remove_suggestion_immediately():
 def test_alerts_keep_the_last_fifty_oldest_first():
     state = SnapshotState()
     for i in range(55):
-        state.apply(ev("alert", i, "R7", alert_id=f"A{i}", severity="critical", code="STUCK",
-                       message="stuck", refs={"rider_id": "R7"}))
+        state.apply(
+            ev(
+                "alert",
+                i,
+                "R7",
+                alert_id=f"A{i}",
+                severity="critical",
+                code="STUCK",
+                message="stuck",
+                refs={"rider_id": "R7"},
+            )
+        )
 
     alerts = state.to_dict()["alerts"]
     assert len(alerts) == 50
     assert alerts[0]["alert_id"] == "A5" and alerts[-1]["alert_id"] == "A54"
     assert alerts[-1] == {
-        "alert_id": "A54", "severity": "critical", "code": "STUCK", "message": "stuck",
-        "refs": {"rider_id": "R7"}, "sim_ts": at(54).isoformat(),
+        "alert_id": "A54",
+        "severity": "critical",
+        "code": "STUCK",
+        "message": "stuck",
+        "refs": {"rider_id": "R7"},
+        "sim_ts": at(54).isoformat(),
     }
 
 
@@ -79,7 +108,8 @@ def test_learned_speeds_nested_by_class_and_hour():
     state.apply(ev("speed.learned", 3, road_class="primary", hour=12, kmh=20.0, samples=12))
 
     assert state.to_dict()["learned_speeds"] == {
-        "primary": {"12": 20.0}, "secondary": {"12": 18.0},
+        "primary": {"12": 20.0},
+        "secondary": {"12": 18.0},
     }
 
 

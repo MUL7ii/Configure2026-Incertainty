@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import threading
 from collections import deque
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -30,6 +31,7 @@ class SnapshotState:
         self._alerts: deque[dict[str, Any]] = deque(maxlen=MAX_ALERTS)
         self._scenarios: list[str] = []
         self._speeds: dict[str, dict[str, float]] = {}
+        self._listeners: list[Callable[[Event], None]] = []
         self._events_seen = 0
         self._delivered = 0
         self._late = 0
@@ -39,10 +41,15 @@ class SnapshotState:
         self._mode = "suggest"
         self._sim_speed: float = DEFAULT_SIM_SPEED
 
+    def add_listener(self, listener: Callable[[Event], None]) -> None:
+        self._listeners.append(listener)
+
     def apply(self, event: Event) -> None:
         with self._lock:
             self._events_seen += 1
             self._fold(event)
+        for listener in self._listeners:
+            listener(event)
 
     def apply_local(self, event: Event) -> None:
         with self._lock:
@@ -251,7 +258,9 @@ class SnapshotState:
     def _kpis(self, carried: dict[str, list[str]]) -> dict[str, Any]:
         open_orders = [o for o in self._orders.values() if o["status"] in ("placed", *OPEN)]
         stuck = sum(1 for r in self._riders.values() if r["stuck"])
-        active = sum(1 for r in self._riders.values() if not r["stuck"] and r["rider_id"] in carried)
+        active = sum(
+            1 for r in self._riders.values() if not r["stuck"] and r["rider_id"] in carried
+        )
         return {
             "on_time_pct": _pct(self._delivered, self._late),
             "delivered": self._delivered,

@@ -35,7 +35,9 @@ def test_health_reports_events_seen_and_last_event_ts(client, state):
 
     state.apply(ev("rider.state", 65, "R1", state="idle"))
     assert client.get("/health").json() == {
-        "ok": True, "last_event_ts": "2026-11-29T12:01:05+05:30", "events_seen": 1,
+        "ok": True,
+        "last_event_ts": "2026-11-29T12:01:05+05:30",
+        "events_seen": 1,
     }
 
 
@@ -47,12 +49,26 @@ def test_snapshot_endpoint_returns_state(client, state):
 
 
 def test_accept_suggestion_publishes_command_and_drops_suggestion(client, state, sink):
-    state.apply(ev("dispatch.suggestion", 1, suggestion_id="S1", kind="reassign", moves=[],
-                   saves_s=1, explain={"late_before_s": 0, "late_after_s": 0,
-                                       "constraints_ok": [], "alternatives": 0}))
+    state.apply(
+        ev(
+            "dispatch.suggestion",
+            1,
+            suggestion_id="S1",
+            kind="reassign",
+            moves=[],
+            saves_s=1,
+            explain={
+                "late_before_s": 0,
+                "late_after_s": 0,
+                "constraints_ok": [],
+                "alternatives": 0,
+            },
+        )
+    )
 
-    res = client.post("/commands", json={"type": "command.accept_suggestion",
-                                         "data": {"suggestion_id": "S1"}})
+    res = client.post(
+        "/commands", json={"type": "command.accept_suggestion", "data": {"suggestion_id": "S1"}}
+    )
 
     assert res.status_code == 202 and res.json() == {"accepted": True}
     topic, event = sink.sent[0]
