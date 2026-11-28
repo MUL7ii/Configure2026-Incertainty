@@ -189,6 +189,7 @@ describe('kpiTiles', () => {
         overloaded: 1,
       },
       naive_vs_auto: { naive_on_time_pct: 84, auto_on_time_pct: 95 },
+      orders: [makeOrder({ order_id: 'O1', slack_s: -60 }), makeOrder({ order_id: 'O2', slack_s: -300 })],
     });
     const t = kpiTiles(snap);
     expect(t.onTime.value).toBe('92.5%');
@@ -202,6 +203,19 @@ describe('kpiTiles', () => {
       { label: 'Stuck', value: 1 },
     ]);
     expect(t.overloaded.tone).toBe('warning');
+  });
+  it('counts the same at-risk orders the at-risk list shows', () => {
+    const snap = makeSnapshot({
+      kpis: { ...makeSnapshot().kpis, at_risk: 2, open_orders: 3 },
+      orders: [
+        makeOrder({ order_id: 'O1', slack_s: -120 }),
+        makeOrder({ order_id: 'O2', slack_s: 400, at_risk: true }),
+        makeOrder({ order_id: 'O3', slack_s: 900 }),
+      ],
+    });
+    const t = kpiTiles(snap);
+    expect(t.atRisk.value).toBe(String(atRiskOrders(snap).length));
+    expect(t.atRisk.value).toBe('1');
   });
   it('is calm when nothing is wrong and omits comparison when unavailable', () => {
     const t = kpiTiles(makeSnapshot());

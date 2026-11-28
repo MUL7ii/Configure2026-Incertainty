@@ -140,6 +140,7 @@ export interface KpiTiles {
 export function kpiTiles(snapshot: Snapshot): KpiTiles {
   const k = snapshot.kpis;
   const nva = snapshot.naive_vs_auto;
+  const atRisk = atRiskOrders(snapshot).length;
   return {
     onTime: {
       value: formatPercent(k.on_time_pct),
@@ -148,9 +149,9 @@ export function kpiTiles(snapshot: Snapshot): KpiTiles {
         : null,
     },
     atRisk: {
-      value: String(k.at_risk),
-      tone: k.at_risk > 0 ? 'warning' : 'calm',
-      detail: k.at_risk === 0 ? 'Every promise looks safe' : `of ${k.open_orders} open orders`,
+      value: String(atRisk),
+      tone: atRisk > 0 ? 'warning' : 'calm',
+      detail: atRisk === 0 ? 'Every promise looks safe' : `of ${k.open_orders} open orders`,
     },
     riders: {
       value: String(k.riders_active + k.riders_idle + k.riders_stuck),
