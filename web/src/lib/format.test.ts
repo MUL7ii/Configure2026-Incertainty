@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   causeLabel,
+  constraintLabel,
   formatClock,
   formatMinutes,
   formatPercent,
@@ -73,6 +74,14 @@ describe('labels', () => {
   });
   it('falls back to a readable label for unknown causes', () => {
     expect(causeLabel('flat_tyre')).toBe('Flat tyre');
+  });
+});
+
+describe('constraintLabel', () => {
+  it('phrases each check as a plain statement', () => {
+    expect(constraintLabel('capacity')).toBe("Fits the rider's capacity");
+    expect(constraintLabel('vehicle_type')).toBe('Vehicle can carry these orders');
+    expect(constraintLabel('promise')).toBe('Every moved order meets its promise');
   });
 });
 

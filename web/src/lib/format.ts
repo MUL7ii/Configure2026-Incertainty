@@ -1,4 +1,4 @@
-import type { VehicleKind } from './contract';
+import type { Constraint, VehicleKind } from './contract';
 
 const HUB_TZ = 'Asia/Kolkata';
 
@@ -71,4 +71,14 @@ export function vehicleLabel(v: VehicleKind): string {
 export function formatPercent(pct: number): string {
   const rounded = Math.round(pct * 10) / 10;
   return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)}%`;
+}
+
+const CONSTRAINT_LABELS: Record<Constraint, string> = {
+  capacity: "Fits the rider's capacity",
+  vehicle_type: 'Vehicle can carry these orders',
+  promise: 'Every moved order meets its promise',
+};
+
+export function constraintLabel(c: Constraint): string {
+  return CONSTRAINT_LABELS[c];
 }
