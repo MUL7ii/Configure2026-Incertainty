@@ -39,12 +39,12 @@ Ten-minute delivery hubs run on thin margins and tight promises. A dispatcher wa
 
 ## Honest results
 
-On six seeds of 60 simulated minutes with a puncture, a lunch surge and a jam:
+Over 12 seeds of 60 simulated minutes with a puncture, a lunch surge and a jam, on the same order stream for both:
 
-- Naive dispatch hit 92.5% on time but overloaded bikes.
-- Auto kept every vehicle within capacity and cut mean lateness, but reached 85.2% on time.
+- Naive dispatch was 89.7% on time, but it overloads bikes.
+- Auto (OR-Tools) kept every vehicle within capacity, at 85.4% on time.
 
-Suggest mode is the default for that reason: the dispatcher stays in charge and the optimizer explains itself. (Update these numbers if the Auto work lands.)
+Suggest mode is the default for that reason: the dispatcher stays in charge and the optimizer explains itself.
 
 ## Video script (5 minutes)
 

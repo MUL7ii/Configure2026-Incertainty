@@ -95,17 +95,20 @@ To run against Kafka instead, copy `.env.example` to `.env`, fill in the broker 
 
 ## Results, honestly
 
-Measured with `--compare` over 6 seeds, 60 simulated minutes each, with a puncture at 15 minutes, a lunch surge at 20 and an Anna Salai jam at 25:
+`scripts/run_local_stack.py --compare` runs naive dispatch and Auto on the same seed and the same order stream. The test covered 12 seeds of 60 simulated minutes, with a puncture at 15 minutes, a lunch surge at 20 and an Anna Salai jam at 25:
 
-| | On time | Late orders | Mean lateness |
+| | On time | Late orders | Mean lateness of late orders |
 |---|---|---|---|
-| Naive nearest-rider dispatch | 92.5% | 14 of 187 | 2.95 min |
-| Auto (OR-Tools) | 85.2% | 27 of 182 | 2.39 min |
+| Naive nearest-rider dispatch | 89.7% | 40 of 390 | 2.4 min |
+| Auto (OR-Tools) | 85.4% | 57 of 390 | 4.0 min |
 
-- Auto keeps every vehicle within capacity and cuts mean lateness.
-- Naive scores higher on time partly because it rides bulk orders on bikes beyond their capacity, which a real hub cannot do.
-- Closing the on-time gap is the next piece of work.
-- Suggest mode is the default: the dispatcher stays in charge and the optimizer explains each move.
+- Auto never loads a vehicle beyond its capacity.
+- Naive regularly does. On one seed, 10 of its 34 trips were over a bike's 12 kg limit.
+- The simulator charges overloaded riders a 4-minute delay to secure the load before leaving, but naive still gains throughput from it.
+- Auto finds its own failure modes too: a punctured rider still at the hub, riders returning from far away, and back-to-back trips merged into one overloaded pickup. Each fix came with a regression test.
+- Results move a few points between runs because the solver works to a wall-clock budget.
+
+Auto is not yet better than an experienced dispatcher's rule of thumb on punctuality, so **Suggest** is the default: the dispatcher stays in charge, and every suggestion explains itself.
 
 ## Tests
 
