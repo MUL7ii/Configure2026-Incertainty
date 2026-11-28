@@ -1,0 +1,4 @@
+networkx>=3.2
+confluent-kafka>=2.5,<3
+nats-py>=2.7,<3
+ortools>=9.10,<10
