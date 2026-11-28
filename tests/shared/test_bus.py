@@ -214,3 +214,29 @@ def test_make_bus_selects_by_env_and_defaults_to_kafka():
 def test_nats_bus_requires_url():
     with pytest.raises(ValueError, match="NATS_URL"):
         make_bus({"BUS": "nats"})
+
+
+def _group_used(env, group):
+    seen = []
+
+    def factory(config):
+        seen.append(config)
+        return FakeConsumer(config, bus, [])
+
+    bus = KafkaBus(env, consumer_factory=factory)
+    list(bus.consume(["t"], group))
+    return seen[0]["group.id"]
+
+
+def test_kafka_consumer_group_gets_topic_prefix():
+    env = {**ENV, "TOPIC_PREFIX": "incertainty_"}
+    assert _group_used(env, "simulator") == "incertainty_simulator"
+
+
+def test_kafka_consumer_group_not_prefixed_twice():
+    env = {**ENV, "TOPIC_PREFIX": "incertainty_"}
+    assert _group_used(env, "incertainty_simulator") == "incertainty_simulator"
+
+
+def test_kafka_consumer_group_unchanged_without_prefix():
+    assert _group_used(ENV, "simulator") == "simulator"

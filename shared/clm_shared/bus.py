@@ -113,6 +113,7 @@ class KafkaBus:
         consumer_factory: Callable[[dict[str, Any]], Any] | None = None,
     ) -> None:
         self._base = kafka_config(env)
+        self._prefix = env.get("TOPIC_PREFIX", "")
         self._producer_factory = producer_factory
         self._consumer_factory = consumer_factory
         self._producer: Any = None
@@ -160,7 +161,7 @@ class KafkaBus:
         consumer = factory(
             {
                 **self._base,
-                "group.id": group,
+                "group.id": self._group(group),
                 "auto.offset.reset": "latest",
                 "enable.auto.commit": True,
             }
@@ -181,6 +182,9 @@ class KafkaBus:
         finally:
             self._consuming -= 1
             consumer.close()
+
+    def _group(self, group: str) -> str:
+        return group if group.startswith(self._prefix) else self._prefix + group
 
     def close(self) -> None:
         self._closed.set()
