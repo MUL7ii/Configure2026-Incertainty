@@ -341,3 +341,24 @@ def test_auto_mode_caps_orders_per_rider_in_one_batch(make):
     out = kinds(feed(opt, [pos(26, "R1")]), "dispatch.assignment")
     assert 0 < len(out) <= 3
     assert {e.data["rider_id"] for e in out} == {"R1"}
+
+
+def puncture(kind, t, rider):
+    return ev(kind, t, rider, name="puncture", params={"rider_id": rider})
+
+
+def test_auto_mode_skips_a_punctured_rider_even_at_the_hub(opt):
+    auto_world(opt)
+    feed(opt, [puncture("scenario.started", 8, "R1"), puncture("scenario.started", 8, "R2")])
+    feed(opt, [place("O1", TEYNAMPET, 1800, t=10)])
+    out = kinds(feed(opt, positions([12, 26], ["R1", "R2", "R14"])), "dispatch.assignment")
+    assert [e.data["rider_id"] for e in out] in ([], ["R14"])
+
+
+def test_auto_mode_uses_a_rider_again_once_the_puncture_is_fixed(opt):
+    auto_world(opt)
+    feed(opt, [puncture("scenario.started", 8, "R1"), puncture("scenario.started", 8, "R2")])
+    feed(opt, [puncture("scenario.ended", 9, "R1"), puncture("scenario.ended", 9, "R2")])
+    feed(opt, [place("O1", TEYNAMPET, 1800, t=10)])
+    out = kinds(feed(opt, positions([12, 26], ["R1", "R2", "R14"])), "dispatch.assignment")
+    assert [e.data["rider_id"] for e in out] in (["R1"], ["R2"])

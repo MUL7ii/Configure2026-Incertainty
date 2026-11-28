@@ -192,6 +192,8 @@ class DispatchOptimizer:
                 started = event.type == "scenario.started"
                 if data.get("name") == "rain":
                     self._rain = started
+                elif data.get("name") == "puncture":
+                    self._puncture(event, started)
                 elif data.get("name") == "jam":
                     params = data.get("params") or {}
                     factor = params.get("factor", params.get("jam_factor", DEFAULT_JAM_FACTOR))
@@ -204,6 +206,17 @@ class DispatchOptimizer:
             case "command.dismiss_suggestion":
                 return self._close(event, data["suggestion_id"], "dismissed")
         return []
+
+    def _puncture(self, event: Event, started: bool) -> None:
+        rider_id = event.rider_id or (event.data.get("params") or {}).get("rider_id")
+        rider = self._riders.get(rider_id)
+        if rider is None:
+            return
+        if started:
+            rider.stuck_since = rider.stuck_since or event.sim_ts
+            self._arm(event.sim_ts)
+        else:
+            rider.stuck_since = None
 
     def _requeue(self, event: Event) -> None:
         self._at_risk.discard(event.order_id)
