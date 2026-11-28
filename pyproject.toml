@@ -18,6 +18,7 @@ where = ["shared"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["shared", "tests"]
+filterwarnings = ["ignore:builtin type:DeprecationWarning"]
 markers = ["realdata: needs data/tnagar_drive.json.gz"]
 
 [tool.ruff]
