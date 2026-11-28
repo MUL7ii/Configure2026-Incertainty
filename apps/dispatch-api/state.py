@@ -1,0 +1,201 @@
+from __future__ import annotations
+
+import threading
+from datetime import datetime, timedelta
+from typing import Any
+
+from clm_shared.envelope import IST, Event
+from clm_shared.places import HUB
+
+HUB_NAME = "T. Nagar"
+RETAIN_CLOSED = timedelta(minutes=30)
+PRUNE_EVERY = timedelta(seconds=10)
+OPEN = ("assigned", "picked_up")
+
+
+class SnapshotState:
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self._riders: dict[str, dict[str, Any]] = {}
+        self._orders: dict[str, dict[str, Any]] = {}
+        self._closed_at: dict[str, datetime] = {}
+        self._sim_ts: datetime | None = None
+        self._pruned_at: datetime | None = None
+        self.mode = "suggest"
+
+    def apply(self, event: Event) -> None:
+        with self._lock:
+            self._sim_ts = max(self._sim_ts or event.sim_ts, event.sim_ts)
+            handler = getattr(self, "_on_" + event.type.replace(".", "_"), None)
+            if handler is not None:
+                handler(event)
+            self._prune()
+
+    def to_dict(self) -> dict[str, Any]:
+        with self._lock:
+            sim_ts = self._sim_ts or datetime.now(IST)
+            carried: dict[str, list[str]] = {}
+            for order in self._orders.values():
+                if order["status"] in OPEN and order["rider_id"]:
+                    carried.setdefault(order["rider_id"], []).append(order["order_id"])
+            return {
+                "sim_ts": sim_ts.astimezone(IST).isoformat(),
+                "mode": self.mode,
+                "hub": {"hub_id": HUB.id, "lat": HUB.lat, "lon": HUB.lon, "name": HUB_NAME},
+                "riders": [
+                    dict(r, orders=carried.get(r["rider_id"], [])) for r in self._riders.values()
+                ],
+                "orders": [
+                    dict(o, drop=dict(o["drop"]), causes=list(o["causes"]))
+                    for o in self._orders.values()
+                ],
+            }
+
+    def _rider(self, rider_id: str) -> dict[str, Any]:
+        rider = self._riders.get(rider_id)
+        if rider is None:
+            rider = self._riders[rider_id] = {
+                "rider_id": rider_id,
+                "vehicle": "bike",
+                "cap_kg": 12,
+                "cap_l": 40,
+                "lat": None,
+                "lon": None,
+                "speed_kmh": 0.0,
+                "heading": 0,
+                "road_class": None,
+                "state": "idle",
+                "stuck": False,
+                "stuck_since": None,
+                "load_kg": 0.0,
+                "load_l": 0.0,
+                "overloaded": False,
+                "battery_pct": None,
+            }
+        return rider
+
+    def _on_rider_registered(self, event: Event) -> None:
+        d = event.data
+        self._rider(event.rider_id).update(
+            vehicle=d["vehicle"], cap_kg=d["cap_kg"], cap_l=d["cap_l"]
+        )
+
+    def _on_rider_position(self, event: Event) -> None:
+        d = event.data
+        self._rider(event.rider_id).update(
+            lat=d["lat"],
+            lon=d["lon"],
+            speed_kmh=d["speed_kmh"],
+            heading=d["heading"],
+            road_class=d.get("road_class"),
+            battery_pct=d.get("battery_pct"),
+        )
+
+    def _on_rider_state(self, event: Event) -> None:
+        self._rider(event.rider_id)["state"] = event.data["state"]
+
+    def _on_rider_stuck(self, event: Event) -> None:
+        self._rider(event.rider_id).update(
+            stuck=True, stuck_since=event.data.get("since_ts") or event.sim_ts.isoformat()
+        )
+
+    def _on_rider_recovered(self, event: Event) -> None:
+        self._rider(event.rider_id).update(stuck=False, stuck_since=None)
+
+    def _on_rider_load(self, event: Event) -> None:
+        d = event.data
+        rider = self._rider(event.rider_id)
+        rider.update(load_kg=d["kg"], load_l=d["l"], overloaded=bool(d["overloaded"]))
+        rider["cap_kg"] = d.get("cap_kg", rider["cap_kg"])
+        rider["cap_l"] = d.get("cap_l", rider["cap_l"])
+
+    def _on_rider_overloaded(self, event: Event) -> None:
+        self._rider(event.rider_id)["overloaded"] = True
+
+    def _order(self, order_id: str) -> dict[str, Any]:
+        order = self._orders.get(order_id)
+        if order is None:
+            order = self._orders[order_id] = {
+                "order_id": order_id,
+                "status": "placed",
+                "rider_id": None,
+                "locality": None,
+                "drop": {"lat": None, "lon": None},
+                "placed_ts": None,
+                "promise_ts": None,
+                "eta_ts": None,
+                "slack_s": None,
+                "at_risk": False,
+                "causes": [],
+                "weight_kg": 0.0,
+                "volume_l": 0.0,
+                "bulk": False,
+                "assigned_by": None,
+            }
+        return order
+
+    def _on_order_placed(self, event: Event) -> None:
+        d = event.data
+        self._order(event.order_id).update(
+            drop=dict(d["drop"]),
+            locality=d.get("locality"),
+            placed_ts=event.sim_ts.isoformat(),
+            promise_ts=d["promise_ts"],
+            weight_kg=d["weight_kg"],
+            volume_l=d["volume_l"],
+            bulk=bool(d.get("bulk", False)),
+        )
+
+    def _on_order_assigned(self, event: Event) -> None:
+        rider_id = event.data.get("rider_id") or event.rider_id
+        order = self._order(event.order_id)
+        order["rider_id"] = rider_id
+        order["assigned_by"] = event.data.get("by")
+        if order["status"] != "picked_up":
+            order["status"] = "assigned"
+        self._rider(rider_id)
+
+    def _on_order_picked_up(self, event: Event) -> None:
+        order = self._order(event.order_id)
+        order["status"] = "picked_up"
+        order["rider_id"] = event.data.get("rider_id") or event.rider_id or order["rider_id"]
+
+    def _close(self, event: Event, status: str) -> None:
+        order = self._order(event.order_id)
+        order.update(status=status, at_risk=False)
+        self._closed_at[event.order_id] = event.sim_ts
+
+    def _on_order_delivered(self, event: Event) -> None:
+        self._close(event, "delivered")
+
+    def _on_order_attempt_failed(self, event: Event) -> None:
+        self._close(event, "failed")
+
+    def _on_order_eta(self, event: Event) -> None:
+        d = event.data
+        self._order(event.order_id).update(
+            eta_ts=d["eta_ts"],
+            promise_ts=d.get("promise_ts") or self._order(event.order_id)["promise_ts"],
+            slack_s=d["slack_s"],
+            at_risk=bool(d["at_risk"]),
+            causes=list(d.get("causes", [])),
+        )
+
+    def _on_order_at_risk(self, event: Event) -> None:
+        d = event.data
+        self._order(event.order_id).update(
+            slack_s=d["slack_s"], at_risk=True, causes=list(d.get("causes", []))
+        )
+
+    def _on_order_recovered(self, event: Event) -> None:
+        self._order(event.order_id).update(slack_s=event.data["slack_s"], at_risk=False)
+
+    def _prune(self) -> None:
+        now = self._sim_ts
+        if now is None or (self._pruned_at and now - self._pruned_at < PRUNE_EVERY):
+            return
+        self._pruned_at = now
+        for order_id, closed in list(self._closed_at.items()):
+            if now - closed > RETAIN_CLOSED:
+                del self._closed_at[order_id]
+                self._orders.pop(order_id, None)
