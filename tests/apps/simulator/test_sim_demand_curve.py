@@ -1,7 +1,6 @@
 import random
 
 import pytest
-
 from simcore.demand import OFF_PEAK_PER_HOUR, PEAK_PER_HOUR, arrivals_this_second, rate_per_hour
 
 
