@@ -107,9 +107,9 @@ def test_capacity_forces_split_of_heavy_orders():
     assert plan["A"].rider != plan["B"].rider
 
 
-def test_infeasible_vehicle_constraint_returns_none():
+def test_order_no_rider_can_carry_is_left_unplanned():
     p = problem([rider("R1")], [order("B", 10, 900, None, bulk=True, kg=40, litres=200)])
-    assert solver.solve(p, time_limit_ms=100) is None
+    assert solver.solve(p, time_limit_ms=100) == {}
 
 
 def test_greedy_respects_vehicle_and_capacity():
@@ -148,3 +148,37 @@ def test_solve_respects_time_limit():
     started = time.perf_counter()
     solver.solve(p, time_limit_ms=300)
     assert time.perf_counter() - started < 1.0
+
+
+def _crowded_fleet(extra):
+    riders = [rider("R9", node=5, hold=240)] + [rider(f"X{i}", node=10 + i) for i in range(extra)]
+    orders = [
+        order("C", 30, 900, "R9", picked=True, movable=False, kg=10, litres=13.5),
+        order("A", 40, 900, "R9", movable=False, kg=7, litres=8),
+        order("N", 50, 900, kg=7.5, litres=9.2),
+        order("M", 20, 900, kg=9.1, litres=16.2),
+    ]
+    return problem(riders, orders)
+
+
+def test_solver_plans_when_a_rider_is_over_capacity_with_a_pinned_pickup():
+    p = _crowded_fleet(14)
+    plan = solver.solve(p, time_limit_ms=300)
+    assert plan is not None
+    assert set(plan) == {"C", "A", "N", "M"}
+    assert plan["C"].rider == plan["A"].rider == "R9"
+
+
+def test_non_finite_travel_times_do_not_break_the_model():
+    def broken(a, b):
+        return float("inf") if (a, b) == (0, 50) else float("nan") if a == 20 else travel(a, b)
+
+    p = Problem(
+        [rider("R1"), rider("R2", node=20)],
+        [order("O1", 50, 900), order("O2", 30, 900)],
+        HUB,
+        broken,
+    )
+    plan = solver.solve(p, time_limit_ms=100)
+    assert plan is not None
+    assert set(plan) == {"O1", "O2"}

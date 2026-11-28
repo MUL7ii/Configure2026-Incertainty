@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import NamedTuple
@@ -13,6 +15,14 @@ PICKUP_S = 30.0
 HORIZON_S = 6 * 3600
 LATE_WEIGHT = 100
 UNIT = 10
+MIN_SEARCH_MS = 20
+DROP_PENALTY = 10_000_000
+PINNED_PENALTY = 100_000_000
+MAX_TRAVEL_S = 3 * 3600
+FALLBACK_STRATEGIES = (
+    routing_enums_pb2.FirstSolutionStrategy.PATH_CHEAPEST_ARC,
+    routing_enums_pb2.FirstSolutionStrategy.SAVINGS,
+)
 
 
 @dataclass(frozen=True)
@@ -112,8 +122,10 @@ def greedy(problem: Problem) -> Plan:
 
 def solve(problem: Problem, time_limit_ms: int = 300) -> Plan | None:
     riders, count = problem.riders, len(problem.riders)
-    if not riders or not problem.orders:
-        return {} if not problem.orders else None
+    if not problem.orders:
+        return {}
+    if not riders:
+        return None
     index_of = {r.id: i for i, r in enumerate(riders)}
     stops: list[_Stop] = []
     allowed: list[list[int]] = []
@@ -123,7 +135,7 @@ def solve(problem: Problem, time_limit_ms: int = 300) -> Plan | None:
     for order in problem.orders:
         options = [index_of[r.id] for r in problem.allowed(order)]
         if not options:
-            return None
+            continue
         if order.picked and not order.movable:
             owner = index_of[order.rider]
             init_kg[owner] += _units(order.kg)
@@ -138,6 +150,8 @@ def solve(problem: Problem, time_limit_ms: int = 300) -> Plan | None:
         pairs.append((count + len(stops), count + len(stops) + 1))
         stops += [pickup, _Stop("drop", order, order.drop, SERVICE_S)]
         allowed += [options, options]
+    if not stops:
+        return {}
     end = count + len(stops)
     total = end + 1
     locs = [r.node for r in riders] + [s.loc for s in stops]
@@ -146,7 +160,7 @@ def solve(problem: Problem, time_limit_ms: int = 300) -> Plan | None:
         [
             0
             if end in (i, j)
-            else (0 if j < count else round(problem.travel(locs[i], locs[j]) + services[i]))
+            else (0 if j < count else _seconds(problem.travel(locs[i], locs[j]) + services[i]))
             for j in range(total)
         ]
         for i in range(total)
@@ -179,14 +193,16 @@ def solve(problem: Problem, time_limit_ms: int = 300) -> Plan | None:
         for v in range(count):
             dim.CumulVar(routing.Start(v)).SetValue(init[v])
     for v, rider in enumerate(riders):
-        hold = round(rider.hold_s)
+        hold = min(HORIZON_S, max(0, _seconds(rider.hold_s)))
         clock.CumulVar(routing.Start(v)).SetRange(hold, hold)
     for k, stop in enumerate(stops):
         node_index = mgr.NodeToIndex(count + k)
         routing.VehicleVar(node_index).SetValues(allowed[k])
+        pinned = not stop.order.movable and stop.order.rider is not None
+        routing.AddDisjunction([node_index], PINNED_PENALTY if pinned else DROP_PENALTY)
         if stop.kind == "drop":
             clock.SetCumulVarSoftUpperBound(
-                node_index, max(0, round(stop.order.due_s)), LATE_WEIGHT
+                node_index, min(HORIZON_S, max(0, _seconds(stop.order.due_s))), LATE_WEIGHT
             )
     solver = routing.solver()
     for pickup_node, drop_node in pairs:
@@ -194,15 +210,22 @@ def solve(problem: Problem, time_limit_ms: int = 300) -> Plan | None:
         routing.AddPickupAndDelivery(ip, idr)
         solver.Add(routing.VehicleVar(ip) == routing.VehicleVar(idr))
         solver.Add(clock.CumulVar(ip) <= clock.CumulVar(idr))
-    params = pywrapcp.DefaultRoutingSearchParameters()
-    params.first_solution_strategy = (
-        routing_enums_pb2.FirstSolutionStrategy.PARALLEL_CHEAPEST_INSERTION
-    )
-    params.local_search_metaheuristic = (
-        routing_enums_pb2.LocalSearchMetaheuristic.GUIDED_LOCAL_SEARCH
-    )
-    params.time_limit.FromMilliseconds(time_limit_ms)
-    solution = routing.SolveWithParameters(params)
+    started = time.perf_counter()
+    solution = None
+    for strategy in (
+        routing_enums_pb2.FirstSolutionStrategy.PARALLEL_CHEAPEST_INSERTION,
+        *FALLBACK_STRATEGIES,
+    ):
+        remaining = time_limit_ms - (time.perf_counter() - started) * 1000
+        params = pywrapcp.DefaultRoutingSearchParameters()
+        params.first_solution_strategy = strategy
+        params.local_search_metaheuristic = (
+            routing_enums_pb2.LocalSearchMetaheuristic.GUIDED_LOCAL_SEARCH
+        )
+        params.time_limit.FromMilliseconds(max(MIN_SEARCH_MS, round(remaining)))
+        solution = routing.SolveWithParameters(params)
+        if solution is not None:
+            break
     if solution is None:
         return None
     plan: Plan = {}
@@ -216,6 +239,12 @@ def solve(problem: Problem, time_limit_ms: int = 300) -> Plan | None:
             i = solution.Value(routing.NextVar(i))
         plan.update(_replay(problem, rider, sequence))
     return plan
+
+
+def _seconds(value: float) -> int:
+    if not math.isfinite(value):
+        return MAX_TRAVEL_S
+    return min(MAX_TRAVEL_S, max(0, round(value)))
 
 
 def _units(value: float) -> int:
