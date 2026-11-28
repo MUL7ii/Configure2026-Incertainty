@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "certain-last-mile"
+version = "0.1.0"
+description = "Real-time last-mile operations pipeline for a quick-commerce hub"
+requires-python = ">=3.11"
+dependencies = ["networkx>=3.2"]
+
+[tool.setuptools.packages.find]
+where = ["shared"]
+
+[tool.setuptools.package-dir]
+"" = "shared"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["shared"]
+markers = ["realdata: needs data/tnagar_drive.json.gz"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

@@ -9,3 +9,6 @@ __pycache__/
 .pytest_cache/
 .playwright-mcp/
 *.log
+.venv-tools/
+.ruff_cache/
+*.egg-info/
