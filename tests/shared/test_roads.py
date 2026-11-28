@@ -171,3 +171,18 @@ class TestRealGraph:
         timings.sort()
         assert timings[len(timings) // 2] < 0.05
         assert timings[-1] < 0.15
+
+
+def test_travel_times_from_matches_individual_routes(net):
+    times = net.travel_times_from(1, hour=12)
+    for target in (2, 3, 4):
+        assert times[target] == pytest.approx(net.route(1, target, 12).seconds)
+    assert times[1] == 0
+    assert 5 in times
+
+
+def test_travel_times_from_respects_rain_and_unreachable(net):
+    dry = net.travel_times_from(1, hour=12)
+    wet = net.travel_times_from(1, hour=12, rain=True)
+    assert wet[3] > dry[3]
+    assert net.travel_times_from(5, hour=12) == {5: 0}

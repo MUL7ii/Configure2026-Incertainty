@@ -104,6 +104,16 @@ class RoadNetwork:
         nodes = nx.dijkstra_path(self.graph, source, target, weight=weight)
         return self._build_route(nodes, weight)
 
+    def travel_times_from(
+        self,
+        source: int,
+        hour: int,
+        rain: bool = False,
+        jam_edges: JamEdges | None = None,
+    ) -> dict[int, float]:
+        weight = self._weight_fn(hour, rain, jam_edges)
+        return nx.single_source_dijkstra_path_length(self.graph, source, weight=weight)
+
     def travel_seconds(
         self,
         path: Sequence[int],
