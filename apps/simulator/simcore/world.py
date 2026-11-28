@@ -53,6 +53,7 @@ class World:
         self.hub_node = net.nearest_node(HUB.lat, HUB.lon)
         hub_node = self.hub_node
         self.rng = random.Random(seed)
+        self.demand_rng = random.Random(f"demand:{seed}")
         self.clock = SimClock(start, speed)
         self._wall_now = wall_now or (lambda: datetime.now(UTC))
         self.riders = {
@@ -233,10 +234,10 @@ class World:
 
     def _new_orders(self) -> list[Event]:
         hour = self.clock.now.hour + self.clock.now.minute / 60.0
-        count = arrivals_this_second(self.rng, rate_per_hour(hour) * self._surge())
+        count = arrivals_this_second(self.demand_rng, rate_per_hour(hour) * self._surge())
         events = []
         for _ in range(count):
-            order = new_order(self.net, self.rng, self.clock.now, len(self.orders) + 1)
+            order = new_order(self.net, self.demand_rng, self.clock.now, len(self.orders) + 1)
             events.append(self._place(order))
         return events
 
