@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import threading
+from collections import deque
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -11,6 +12,8 @@ HUB_NAME = "T. Nagar"
 RETAIN_CLOSED = timedelta(minutes=30)
 PRUNE_EVERY = timedelta(seconds=10)
 OPEN = ("assigned", "picked_up")
+MAX_ALERTS = 50
+DEFAULT_SIM_SPEED = 5
 
 
 class SnapshotState:
@@ -19,9 +22,14 @@ class SnapshotState:
         self._riders: dict[str, dict[str, Any]] = {}
         self._orders: dict[str, dict[str, Any]] = {}
         self._closed_at: dict[str, datetime] = {}
+        self._suggestions: dict[str, dict[str, Any]] = {}
+        self._alerts: deque[dict[str, Any]] = deque(maxlen=MAX_ALERTS)
+        self._scenarios: list[str] = []
+        self._speeds: dict[str, dict[str, float]] = {}
         self._sim_ts: datetime | None = None
         self._pruned_at: datetime | None = None
-        self.mode = "suggest"
+        self._mode = "suggest"
+        self._sim_speed: float = DEFAULT_SIM_SPEED
 
     def apply(self, event: Event) -> None:
         with self._lock:
@@ -40,7 +48,8 @@ class SnapshotState:
                     carried.setdefault(order["rider_id"], []).append(order["order_id"])
             return {
                 "sim_ts": sim_ts.astimezone(IST).isoformat(),
-                "mode": self.mode,
+                "mode": self._mode,
+                "sim_speed": self._sim_speed,
                 "hub": {"hub_id": HUB.id, "lat": HUB.lat, "lon": HUB.lon, "name": HUB_NAME},
                 "riders": [
                     dict(r, orders=carried.get(r["rider_id"], [])) for r in self._riders.values()
@@ -49,6 +58,13 @@ class SnapshotState:
                     dict(o, drop=dict(o["drop"]), causes=list(o["causes"]))
                     for o in self._orders.values()
                 ],
+                "suggestions": [
+                    dict(s, moves=[dict(m) for m in s["moves"]], explain=dict(s["explain"]))
+                    for s in self._suggestions.values()
+                ],
+                "alerts": [dict(a, refs=dict(a["refs"])) for a in self._alerts],
+                "scenarios_active": list(self._scenarios),
+                "learned_speeds": {k: dict(v) for k, v in self._speeds.items()},
             }
 
     def _rider(self, rider_id: str) -> dict[str, Any]:
@@ -151,6 +167,7 @@ class SnapshotState:
         order = self._order(event.order_id)
         order["rider_id"] = rider_id
         order["assigned_by"] = event.data.get("by")
+        self._closed_at.pop(event.order_id, None)
         if order["status"] != "picked_up":
             order["status"] = "assigned"
         self._rider(rider_id)
@@ -199,3 +216,55 @@ class SnapshotState:
             if now - closed > RETAIN_CLOSED:
                 del self._closed_at[order_id]
                 self._orders.pop(order_id, None)
+
+    def _on_dispatch_suggestion(self, event: Event) -> None:
+        d = event.data
+        self._suggestions[d["suggestion_id"]] = {
+            "suggestion_id": d["suggestion_id"],
+            "kind": d["kind"],
+            "moves": [dict(m) for m in d["moves"]],
+            "saves_s": d["saves_s"],
+            "reason": d.get("reason", ""),
+            "explain": dict(d["explain"]),
+            "created_ts": event.sim_ts.isoformat(),
+        }
+
+    def _on_dispatch_suggestion_closed(self, event: Event) -> None:
+        self._suggestions.pop(event.data["suggestion_id"], None)
+
+    _on_command_accept_suggestion = _on_dispatch_suggestion_closed
+    _on_command_dismiss_suggestion = _on_dispatch_suggestion_closed
+
+    def _on_dispatch_assignment(self, event: Event) -> None:
+        self._mode = event.data.get("mode", self._mode)
+
+    def _on_command_dispatch_mode(self, event: Event) -> None:
+        self._mode = event.data["mode"]
+
+    def _on_command_sim_speed(self, event: Event) -> None:
+        self._sim_speed = event.data["factor"]
+
+    def _on_alert(self, event: Event) -> None:
+        d = event.data
+        self._alerts.append(
+            {
+                "alert_id": d["alert_id"],
+                "severity": d["severity"],
+                "code": d["code"],
+                "message": d["message"],
+                "refs": dict(d.get("refs") or {}),
+                "sim_ts": event.sim_ts.isoformat(),
+            }
+        )
+
+    def _on_scenario_started(self, event: Event) -> None:
+        if event.data["name"] not in self._scenarios:
+            self._scenarios.append(event.data["name"])
+
+    def _on_scenario_ended(self, event: Event) -> None:
+        if event.data["name"] in self._scenarios:
+            self._scenarios.remove(event.data["name"])
+
+    def _on_speed_learned(self, event: Event) -> None:
+        d = event.data
+        self._speeds.setdefault(d["road_class"], {})[str(d["hour"])] = d["kmh"]
