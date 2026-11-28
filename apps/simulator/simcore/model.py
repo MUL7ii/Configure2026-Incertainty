@@ -31,6 +31,7 @@ class Order:
     status: OrderStatus = OrderStatus.PLACED
     rider_id: str | None = None
     attempted: bool = False
+    returning: bool = False
 
 
 class RiderState(Enum):

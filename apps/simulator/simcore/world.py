@@ -7,15 +7,16 @@ from datetime import UTC, datetime, timedelta
 from clm_shared.envelope import DEFAULT_HUB_ID, Event, make_event
 from clm_shared.fleet import BIKE, RiderSpec, default_fleet
 from clm_shared.geo import haversine_m
-from clm_shared.places import HUB
+from clm_shared.places import ANNA_SALAI_BUFFER_M, ANNA_SALAI_POLYLINE, HUB
 from clm_shared.roads import RoadNetwork
 from clm_shared.speed import speed_kmh
 
 from . import naive
 from .clock import SimClock
-from .demand import arrivals_this_second, new_order, rate_per_hour
+from .demand import SURGE_MULTIPLIER, arrivals_this_second, new_order, rate_per_hour
 from .model import Order, OrderStatus, Rider, RiderState
 from .movement import Path, PathLeg
+from .scenarios import JAM_FACTOR, Scenario, ScenarioBoard
 
 REGISTER_EVERY_S = 60
 PREP_S = (60, 120)
@@ -67,10 +68,13 @@ class World:
         self.base_not_home_rate = base_not_home_rate
         self._outbox: list[Event] = []
         self.mode = "suggest"
+        self.board = ScenarioBoard()
+        self._jam_edges: set[tuple[int, int]] | None = None
         self._elapsed_s = 0
 
     def step(self) -> list[Event]:
         events, self._outbox = self._outbox, []
+        events.extend(self._ended(s) for s in self.board.expire(self.clock.now))
         if self._elapsed_s % REGISTER_EVERY_S == 0:
             events.extend(self._registered())
         if self._demand:
@@ -82,6 +86,26 @@ class World:
         self.clock.tick()
         self._elapsed_s += 1
         return events
+
+    def handle(self, event: Event) -> None:
+        data = event.data
+        if event.type == "command.sim_speed":
+            self.clock.set_speed(float(data["factor"]))
+        elif event.type == "command.dispatch_mode":
+            self.mode = data["mode"]
+        elif event.type == "command.scenario":
+            scenario = self.board.start(data["name"], data.get("params") or {}, self.clock.now)
+            if scenario is not None:
+                self._outbox.append(
+                    self._emit(
+                        "scenario.started",
+                        scenario.rider_id,
+                        data={"name": scenario.name, "params": scenario.params},
+                    )
+                )
+
+    def _ended(self, scenario: Scenario) -> Event:
+        return self._emit("scenario.ended", scenario.rider_id, data={"name": scenario.name})
 
     def _emit(
         self,
@@ -143,7 +167,11 @@ class World:
 
     def _naive_dispatch(self) -> list[Event]:
         pending = [o for o in self.orders.values() if o.status is OrderStatus.PLACED]
-        idle = [r for r in self.riders.values() if r.state is RiderState.IDLE and not r.orders]
+        idle = [
+            r
+            for r in self.riders.values()
+            if r.state is RiderState.IDLE and not r.orders and not self.board.punctured(r.rider_id)
+        ]
         events = []
         for rider, batch in naive.decide(self.clock.now, pending, idle):
             for order in batch:
@@ -165,7 +193,7 @@ class World:
         rider.until = self.clock.now + timedelta(seconds=self.rng.randint(*PREP_S))
 
     def _surge(self) -> float:
-        return 1.0
+        return SURGE_MULTIPLIER if self.board.is_active("lunch_surge") else 1.0
 
     def _positions(self) -> list[Event]:
         return [self._position(rider) for rider in self.riders.values()]
@@ -186,6 +214,8 @@ class World:
         events: list[Event] = []
         for rider in self.riders.values():
             rider.speed_kmh = 0.0
+            if self.board.punctured(rider.rider_id):
+                continue
             if rider.state is RiderState.PREP and self.clock.now >= rider.until:
                 events.extend(self._depart(rider))
             elif rider.state is RiderState.RIDING:
@@ -211,7 +241,7 @@ class World:
         return events
 
     def _plan_next(self, rider: Rider) -> None:
-        targets = [o for o in rider.orders if o.status is OrderStatus.CARRIED and not o.attempted]
+        targets = [o for o in rider.orders if o.status is OrderStatus.CARRIED and not o.returning]
         if targets:
             rider.target = min(
                 targets, key=lambda o: haversine_m(rider.lat, rider.lon, o.drop_lat, o.drop_lon)
@@ -224,7 +254,19 @@ class World:
         rider.state = RiderState.RIDING
 
     def _leg_kmh(self, leg: PathLeg) -> float:
-        return speed_kmh(leg.road_class, self.clock.now.hour) * leg.noise
+        jammed = self.board.is_active("jam") and leg.edge in self._corridor_edges()
+        kmh = speed_kmh(
+            leg.road_class,
+            self.clock.now.hour,
+            rain=self.board.is_active("rain"),
+            jam_factor=JAM_FACTOR if jammed else 1.0,
+        )
+        return kmh * leg.noise
+
+    def _corridor_edges(self) -> set[tuple[int, int]]:
+        if self._jam_edges is None:
+            self._jam_edges = self.net.edges_near_polyline(ANNA_SALAI_POLYLINE, ANNA_SALAI_BUFFER_M)
+        return self._jam_edges
 
     def _ride(self, rider: Rider) -> list[Event]:
         path = rider.path
@@ -252,7 +294,7 @@ class World:
             return []
         rider.node = self.hub_node
         for order in [o for o in rider.orders if o.status is OrderStatus.CARRIED]:
-            order.status, order.rider_id = OrderStatus.PLACED, None
+            order.status, order.rider_id, order.returning = OrderStatus.PLACED, None, False
             rider.orders.remove(order)
         if rider.orders:
             self._start_prep(rider)
@@ -261,12 +303,15 @@ class World:
         return []
 
     def _customer_absent(self) -> bool:
-        return self.rng.random() < self.base_not_home_rate
+        forced, finished = self.board.consume_not_home()
+        if finished is not None:
+            self._outbox.append(self._ended(finished))
+        return forced or self.rng.random() < self.base_not_home_rate
 
     def _finish_drop(self, rider: Rider) -> list[Event]:
         order = rider.target
         if rider.failing:
-            order.attempted = True
+            order.attempted = order.returning = True
             event = self._emit(
                 "order.attempt_failed",
                 rider.rider_id,
