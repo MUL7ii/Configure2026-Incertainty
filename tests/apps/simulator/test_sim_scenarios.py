@@ -138,3 +138,19 @@ def test_sim_speed_command_changes_the_clock(make_world):
     world = make_world(demand=False, speed=5)
     world.handle(command("command.sim_speed", factor=20))
     assert world.clock.speed == 20
+
+
+def test_a_rider_punctured_at_the_door_still_hands_over_the_order(make_world, net):
+    from simcore.model import RiderState
+
+    world = _world_with_order(make_world, net, "Teynampet")
+    rider = world.riders["R1"]
+    for _ in range(3600):
+        run(world, 1)
+        if rider.state is RiderState.SERVING:
+            break
+    assert rider.state is RiderState.SERVING
+    world.handle(command("command.scenario", name="puncture", params={"rider_id": "R1"}))
+    events = run(world, 200)
+    assert [e.order_id for e in of_type(events, "order.delivered")] == ["O1"]
+    assert rider.state is RiderState.RIDING and rider.speed_kmh == 0

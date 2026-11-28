@@ -309,6 +309,8 @@ class World:
         for rider in self.riders.values():
             rider.speed_kmh = 0.0
             if self.board.punctured(rider.rider_id):
+                if rider.state is RiderState.SERVING and self.clock.now >= rider.until:
+                    events.extend(self._finish_drop(rider))
                 continue
             if rider.state is RiderState.RIDING and rider.purpose == "drop":
                 if rider.target not in rider.orders:
