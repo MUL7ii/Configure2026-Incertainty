@@ -41,6 +41,19 @@ def test_consume_into_uses_dispatch_api_consumer_group():
     assert seen == ["dispatch-api"]
 
 
+def test_consume_into_lets_a_second_instance_pick_its_own_group():
+    seen: list[str] = []
+
+    class Spy(MemoryBus):
+        def consume(self, topics, group):
+            seen.append(group)
+            return super().consume(topics, group)
+
+    consume_into(Spy(), SnapshotState(), {"GROUP": "dispatch-api-local"})
+
+    assert seen == ["dispatch-api-local"]
+
+
 def test_command_sink_publishes_to_prefixed_command_topic():
     bus = MemoryBus()
     sink = command_sink_for(bus, {"TOPIC_PREFIX": "incertainty_"})

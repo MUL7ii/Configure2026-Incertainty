@@ -20,7 +20,7 @@ RETRY_S = 2.0
 
 
 def consume_into(bus: Bus, state: SnapshotState, env: Mapping[str, str]) -> None:
-    for event in bus.consume([topic("ops.events", env)], CONSUMER_GROUP):
+    for event in bus.consume([topic("ops.events", env)], env.get("GROUP") or CONSUMER_GROUP):
         state.apply(event)
 
 
