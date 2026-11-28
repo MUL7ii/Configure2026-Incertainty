@@ -30,6 +30,7 @@ class SnapshotState:
         self._alerts: deque[dict[str, Any]] = deque(maxlen=MAX_ALERTS)
         self._scenarios: list[str] = []
         self._speeds: dict[str, dict[str, float]] = {}
+        self._events_seen = 0
         self._delivered = 0
         self._late = 0
         self._split: dict[str, list[int]] = {"naive": [0, 0], "auto": [0, 0]}
@@ -40,15 +41,35 @@ class SnapshotState:
 
     def apply(self, event: Event) -> None:
         with self._lock:
-            self._sim_ts = max(self._sim_ts or event.sim_ts, event.sim_ts)
-            handler = getattr(self, "_on_" + event.type.replace(".", "_"), None)
-            if handler is not None:
-                handler(event)
-            self._prune()
+            self._events_seen += 1
+            self._fold(event)
+
+    def apply_local(self, event: Event) -> None:
+        with self._lock:
+            self._fold(event)
+
+    def sim_now(self) -> datetime:
+        with self._lock:
+            return self._sim_ts or datetime.now(IST)
+
+    def health(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "ok": True,
+                "last_event_ts": self._sim_ts.astimezone(IST).isoformat() if self._sim_ts else None,
+                "events_seen": self._events_seen,
+            }
+
+    def _fold(self, event: Event) -> None:
+        self._sim_ts = max(self._sim_ts or event.sim_ts, event.sim_ts)
+        handler = getattr(self, "_on_" + event.type.replace(".", "_"), None)
+        if handler is not None:
+            handler(event)
+        self._prune()
 
     def to_dict(self) -> dict[str, Any]:
         with self._lock:
-            sim_ts = self._sim_ts or datetime.now(IST)
+            sim_ts = self.sim_now()
             carried: dict[str, list[str]] = {}
             for order in self._orders.values():
                 if order["status"] in OPEN and order["rider_id"]:
