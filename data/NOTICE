@@ -1,0 +1,6 @@
+Road network data (c) OpenStreetMap contributors, available under the Open Database
+License: https://www.openstreetmap.org/copyright
+
+tnagar_drive.json.gz is a Derivative Database of OpenStreetMap data (drivable network within
+3.5 km of 13.0418, 80.2341, extracted with osmnx). It is offered under the Open Database License
+(ODbL) 1.0: https://opendatacommons.org/licenses/odbl/1-0/
