@@ -42,6 +42,13 @@ class RiderState(Enum):
 
 
 @dataclass
+class Rescue:
+    stuck_id: str
+    order_ids: list[str]
+    by: str
+
+
+@dataclass
 class Rider:
     spec: RiderSpec
     lat: float
@@ -58,6 +65,8 @@ class Rider:
     target: Order | None = None
     until: datetime | None = None
     failing: bool = False
+    goal: int = 0
+    rescues: list[Rescue] = field(default_factory=list)
 
     @property
     def rider_id(self) -> str:

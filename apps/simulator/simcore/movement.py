@@ -75,3 +75,6 @@ class Path:
         a, b = self.coords[idx], self.coords[idx + 1]
         if a != b:
             self.heading = bearing_deg(*a, *b)
+
+    def with_head(self, here: LatLon, head: PathLeg) -> Path:
+        return Path([here, *self.coords], [head, *self.legs])

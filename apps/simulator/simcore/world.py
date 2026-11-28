@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import random
+from collections import OrderedDict
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
@@ -14,7 +15,7 @@ from clm_shared.speed import speed_kmh
 from . import naive
 from .clock import SimClock
 from .demand import SURGE_MULTIPLIER, arrivals_this_second, new_order, rate_per_hour
-from .model import Order, OrderStatus, Rider, RiderState
+from .model import Order, OrderStatus, Rescue, Rider, RiderState
 from .movement import Path, PathLeg
 from .scenarios import JAM_FACTOR, Scenario, ScenarioBoard
 
@@ -23,6 +24,7 @@ PREP_S = (60, 120)
 DWELL_S = (60, 180)
 NOT_HOME_WAIT_S = 300
 BATTERY_PCT_PER_KM = 1.2
+SUGGESTION_MEMORY = 500
 
 
 def build_fleet(count: int) -> list[RiderSpec]:
@@ -69,6 +71,7 @@ class World:
         self._outbox: list[Event] = []
         self.mode = "suggest"
         self.board = ScenarioBoard()
+        self._suggestions: OrderedDict[str, list[dict]] = OrderedDict()
         self._jam_edges: set[tuple[int, int]] | None = None
         self._elapsed_s = 0
 
@@ -93,6 +96,18 @@ class World:
             self.clock.set_speed(float(data["factor"]))
         elif event.type == "command.dispatch_mode":
             self.mode = data["mode"]
+        elif event.type == "dispatch.suggestion":
+            self._suggestions[data["suggestion_id"]] = data.get("moves") or []
+            while len(self._suggestions) > SUGGESTION_MEMORY:
+                self._suggestions.popitem(last=False)
+        elif event.type == "dispatch.assignment":
+            if self.mode == "auto":
+                self._apply_move(data["order_id"], data["rider_id"], "auto")
+        elif event.type == "command.accept_suggestion":
+            for move in self._suggestions.pop(data["suggestion_id"], []):
+                self._apply_move(move["order_id"], move["to"], "suggestion")
+        elif event.type == "command.dismiss_suggestion":
+            self._suggestions.pop(data["suggestion_id"], None)
         elif event.type == "command.scenario":
             scenario = self.board.start(data["name"], data.get("params") or {}, self.clock.now)
             if scenario is not None:
@@ -103,6 +118,32 @@ class World:
                         data={"name": scenario.name, "params": scenario.params},
                     )
                 )
+
+    def _apply_move(self, order_id: str, rider_id: str, by: str) -> None:
+        order, rider = self.orders.get(order_id), self.riders.get(rider_id)
+        if order is None or rider is None or order.rider_id == rider_id:
+            return
+        if order.status in (OrderStatus.PLACED, OrderStatus.ASSIGNED):
+            if order.status is OrderStatus.ASSIGNED:
+                self._unassign(order)
+            self._outbox.append(self._assign(order, rider, by))
+        elif order.status is OrderStatus.CARRIED and by == "suggestion":
+            self._schedule_rescue(order, rider, by)
+
+    def _unassign(self, order: Order) -> None:
+        previous = self.riders[order.rider_id]
+        previous.orders.remove(order)
+        if previous.state is RiderState.PREP and not previous.orders:
+            previous.state = RiderState.IDLE
+
+    def _schedule_rescue(self, order: Order, helper: Rider, by: str) -> None:
+        for rescue in helper.rescues:
+            if rescue.stuck_id == order.rider_id:
+                rescue.order_ids.append(order.order_id)
+                return
+        helper.rescues.append(Rescue(order.rider_id, [order.order_id], by))
+        if helper.state in (RiderState.IDLE, RiderState.RIDING):
+            self._plan_next(helper)
 
     def _ended(self, scenario: Scenario) -> Event:
         return self._emit("scenario.ended", scenario.rider_id, data={"name": scenario.name})
@@ -216,6 +257,9 @@ class World:
             rider.speed_kmh = 0.0
             if self.board.punctured(rider.rider_id):
                 continue
+            if rider.state is RiderState.RIDING and rider.purpose == "drop":
+                if rider.target not in rider.orders:
+                    self._plan_next(rider)
             if rider.state is RiderState.PREP and self.clock.now >= rider.until:
                 events.extend(self._depart(rider))
             elif rider.state is RiderState.RIDING:
@@ -242,16 +286,29 @@ class World:
 
     def _plan_next(self, rider: Rider) -> None:
         targets = [o for o in rider.orders if o.status is OrderStatus.CARRIED and not o.returning]
-        if targets:
+        rider.target = None
+        if rider.rescues:
+            stuck = self.riders[rider.rescues[0].stuck_id]
+            rider.purpose, rider.goal = "rescue", self.net.nearest_node(stuck.lat, stuck.lon)
+        elif targets:
             rider.target = min(
                 targets, key=lambda o: haversine_m(rider.lat, rider.lon, o.drop_lat, o.drop_lon)
             )
-            rider.purpose, goal = "drop", rider.target.drop_node
+            rider.purpose, rider.goal = "drop", rider.target.drop_node
         else:
-            rider.target, rider.purpose, goal = None, "return", self.hub_node
-        route = self.net.route(rider.node, goal, self.clock.now.hour)
-        rider.path = Path.from_route(route, self.rng)
+            rider.purpose, rider.goal = "return", self.hub_node
+        rider.path = self._path_to(rider)
         rider.state = RiderState.RIDING
+
+    def _path_to(self, rider: Rider) -> Path:
+        hour = self.clock.now.hour
+        current = rider.path.current_leg if rider.path is not None else None
+        if current is None:
+            return Path.from_route(self.net.route(rider.node, rider.goal, hour), self.rng)
+        ahead = rider.path
+        rest = Path.from_route(self.net.route(current.edge[1], rider.goal, hour), self.rng)
+        head = PathLeg(current.len_m - ahead.off_m, current.road_class, current.edge, current.noise)
+        return rest.with_head((rider.lat, rider.lon), head)
 
     def _leg_kmh(self, leg: PathLeg) -> float:
         jammed = self.board.is_active("jam") and leg.edge in self._corridor_edges()
@@ -285,14 +342,17 @@ class World:
         return self._arrive(rider)
 
     def _arrive(self, rider: Rider) -> list[Event]:
+        rider.node = rider.goal
         if rider.purpose == "drop":
-            rider.node = rider.target.drop_node
             rider.failing = not rider.target.attempted and self._customer_absent()
             wait = NOT_HOME_WAIT_S if rider.failing else self.rng.randint(*DWELL_S)
             rider.state = RiderState.SERVING
             rider.until = self.clock.now + timedelta(seconds=wait)
             return []
-        rider.node = self.hub_node
+        if rider.purpose == "rescue":
+            events = self._take_over(rider, rider.rescues.pop(0))
+            self._plan_next(rider)
+            return events
         for order in [o for o in rider.orders if o.status is OrderStatus.CARRIED]:
             order.status, order.rider_id, order.returning = OrderStatus.PLACED, None, False
             rider.orders.remove(order)
@@ -301,6 +361,29 @@ class World:
         else:
             rider.state = RiderState.IDLE
         return []
+
+    def _take_over(self, helper: Rider, rescue: Rescue) -> list[Event]:
+        stuck = self.riders[rescue.stuck_id]
+        events = []
+        for order_id in rescue.order_ids:
+            order = self.orders[order_id]
+            serving = stuck.state is RiderState.SERVING and stuck.target is order
+            if order not in stuck.orders or serving:
+                continue
+            stuck.orders.remove(order)
+            helper.orders.append(order)
+            order.rider_id, order.returning = helper.rider_id, False
+            data = {"rider_id": helper.rider_id}
+            events.append(
+                self._emit(
+                    "order.assigned",
+                    helper.rider_id,
+                    order_id,
+                    {**data, "by": rescue.by},
+                )
+            )
+            events.append(self._emit("order.picked_up", helper.rider_id, order_id, data))
+        return events
 
     def _customer_absent(self) -> bool:
         forced, finished = self.board.consume_not_home()
