@@ -9,9 +9,10 @@ from clm_shared.fleet import BIKE, RiderSpec, default_fleet
 from clm_shared.places import HUB
 from clm_shared.roads import RoadNetwork
 
+from . import naive
 from .clock import SimClock
 from .demand import arrivals_this_second, new_order, rate_per_hour
-from .model import Order, Rider
+from .model import Order, OrderStatus, Rider, RiderState
 
 REGISTER_EVERY_S = 60
 
@@ -32,6 +33,7 @@ class World:
         start: datetime,
         speed: float = 5.0,
         rider_count: int = 15,
+        demand: bool = True,
         wall_now: Callable[[], datetime] | None = None,
     ) -> None:
         self.net = net
@@ -50,13 +52,19 @@ class World:
             for spec in build_fleet(rider_count)
         }
         self.orders: dict[str, Order] = {}
+        self._demand = demand
+        self._outbox: list[Event] = []
+        self.mode = "suggest"
         self._elapsed_s = 0
 
     def step(self) -> list[Event]:
-        events: list[Event] = []
+        events, self._outbox = self._outbox, []
         if self._elapsed_s % REGISTER_EVERY_S == 0:
             events.extend(self._registered())
-        events.extend(self._new_orders())
+        if self._demand:
+            events.extend(self._new_orders())
+        if self.mode == "suggest":
+            events.extend(self._naive_dispatch())
         events.extend(self._positions())
         self.clock.tick()
         self._elapsed_s += 1
@@ -67,7 +75,7 @@ class World:
         type_: str,
         rider_id: str | None = None,
         order_id: str | None = None,
-        **data,
+        data: dict | None = None,
     ) -> Event:
         return make_event(
             type_,
@@ -75,7 +83,7 @@ class World:
             hub_id=DEFAULT_HUB_ID,
             rider_id=rider_id,
             order_id=order_id,
-            data=data,
+            data=data or {},
             wall_ts=self._wall_now(),
         )
 
@@ -84,9 +92,11 @@ class World:
             self._emit(
                 "rider.registered",
                 rider.rider_id,
-                vehicle=rider.spec.vehicle.name,
-                cap_kg=rider.spec.vehicle.cap_kg,
-                cap_l=rider.spec.vehicle.cap_l,
+                data={
+                    "vehicle": rider.spec.vehicle.name,
+                    "cap_kg": rider.spec.vehicle.cap_kg,
+                    "cap_l": rider.spec.vehicle.cap_l,
+                },
             )
             for rider in self.riders.values()
         ]
@@ -97,20 +107,45 @@ class World:
         events = []
         for _ in range(count):
             order = new_order(self.net, self.rng, self.clock.now, len(self.orders) + 1)
-            self.orders[order.order_id] = order
-            events.append(
-                self._emit(
-                    "order.placed",
-                    order_id=order.order_id,
-                    drop={"lat": order.drop_lat, "lon": order.drop_lon},
-                    locality=order.locality,
-                    promise_ts=order.promise_at.isoformat(),
-                    weight_kg=order.weight_kg,
-                    volume_l=order.volume_l,
-                    bulk=order.bulk,
-                )
-            )
+            events.append(self._place(order))
         return events
+
+    def add_order(self, order: Order) -> None:
+        self._outbox.append(self._place(order))
+
+    def _place(self, order: Order) -> Event:
+        self.orders[order.order_id] = order
+        return self._emit(
+            "order.placed",
+            order_id=order.order_id,
+            data={
+                "drop": {"lat": order.drop_lat, "lon": order.drop_lon},
+                "locality": order.locality,
+                "promise_ts": order.promise_at.isoformat(),
+                "weight_kg": order.weight_kg,
+                "volume_l": order.volume_l,
+                "bulk": order.bulk,
+            },
+        )
+
+    def _naive_dispatch(self) -> list[Event]:
+        pending = [o for o in self.orders.values() if o.status is OrderStatus.PLACED]
+        idle = [r for r in self.riders.values() if r.state is RiderState.IDLE and not r.orders]
+        events = []
+        for rider, batch in naive.decide(self.clock.now, pending, idle):
+            for order in batch:
+                events.append(self._assign(order, rider, "naive"))
+        return events
+
+    def _assign(self, order: Order, rider: Rider, by: str) -> Event:
+        order.status = OrderStatus.ASSIGNED
+        order.rider_id = rider.rider_id
+        rider.orders.append(order)
+        if rider.state is RiderState.IDLE:
+            rider.state = RiderState.PREP
+        return self._emit(
+            "order.assigned", rider.rider_id, order.order_id, {"rider_id": rider.rider_id, "by": by}
+        )
 
     def _surge(self) -> float:
         return 1.0
@@ -128,4 +163,4 @@ class World:
         }
         if rider.battery_pct is not None:
             data["battery_pct"] = round(rider.battery_pct, 1)
-        return self._emit("rider.position", rider.rider_id, **data)
+        return self._emit("rider.position", rider.rider_id, data=data)
