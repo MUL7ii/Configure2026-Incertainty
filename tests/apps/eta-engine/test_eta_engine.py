@@ -279,3 +279,21 @@ def test_slow_observations_lengthen_eta(engine):
     run(engine, [pos(11 + i, speed=3.0) for i in range(60)])
     later = etas(run(engine, [pos(200)]))
     assert later and later[0].data["eta_ts"] > first.data["eta_ts"]
+
+
+def _jam_eta(fresh, params):
+    e = fresh()
+    e.handle(ev("scenario.started", 0, name="jam", params=params))
+    target = Spot(13.0290, 80.2364)
+    out = run(e, carried(loc=target, promise_s=3000) + [pos(10, where=(13.0395, 80.2470))])
+    return etas(out)[0].data["eta_ts"]
+
+
+def test_jam_without_params_uses_the_simulator_factor(fresh):
+    assert _jam_eta(fresh, {}) == _jam_eta(fresh, {"factor": 0.35})
+    assert _jam_eta(fresh, {}) != _jam_eta(fresh, {"factor": 0.4})
+
+
+def test_jam_factor_param_overrides_the_default(fresh):
+    assert _jam_eta(fresh, {"jam_factor": 0.2}) == _jam_eta(fresh, {"factor": 0.2})
+    assert _jam_eta(fresh, {"factor": 0.2}) > _jam_eta(fresh, {"factor": 0.35})
