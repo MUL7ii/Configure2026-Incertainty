@@ -403,3 +403,16 @@ def test_auto_mode_waits_to_commit_until_the_rider_is_near_the_hub(opt):
     near = kinds(feed(opt, [pos(t, "R1", north=50) for t in (56, 71)]), "dispatch.assignment")
     assert far == []
     assert [(e.data["order_id"], e.data["rider_id"]) for e in near] == [("O1", "R1")]
+
+
+def test_auto_mode_never_commits_more_than_a_rider_can_carry_in_one_trip(make):
+    placement = load_app("dispatch-optimizer", "solver").Placement
+
+    def two_trips_on_r1(problem, time_limit_ms=300):
+        return {o.id: placement("R1", 600.0) for o in problem.orders}
+
+    opt = make(solve_fn=two_trips_on_r1)
+    feed(opt, [register("R1"), command_mode("auto"), pos(10, "R1")])
+    feed(opt, [place("O1", TEYNAMPET, 3000, kg=8, t=10), place("O2", NANDANAM, 3000, kg=8, t=10)])
+    out = kinds(feed(opt, [pos(12, "R1"), pos(26, "R1")]), "dispatch.assignment")
+    assert [e.data["order_id"] for e in out] == ["O1"]

@@ -462,17 +462,25 @@ class DispatchOptimizer:
         problem = self._problem(now, auto=True)
         plan = self._run(problem)
         room = defaultdict(lambda: AUTO_MAX_STOPS)
+        load: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0])
         for o in self._orders.values():
             if o.rider is not None and not o.picked:
                 room[o.rider] -= 1
+                load[o.rider][0] += o.kg
+                load[o.rider][1] += o.litres
         out: list[Event] = []
         due = {o.id: o.due_s for o in problem.orders}
         placed = sorted((due[oid], oid) for oid in waiting if oid in plan)
         for _, oid in placed:
             placement = plan[oid]
-            if room[placement.rider] <= 0 or not self._near(problem, placement.rider):
+            order, rider = self._orders[oid], problem.rider(placement.rider)
+            kg, litres = load[rider.id][0] + order.kg, load[rider.id][1] + order.litres
+            if room[rider.id] <= 0 or kg > rider.cap_kg or litres > rider.cap_l:
                 continue
-            room[placement.rider] -= 1
+            if not self._near(problem, rider.id):
+                continue
+            room[rider.id] -= 1
+            load[rider.id] = [kg, litres]
             self._orders[oid].claimed = now
             data = {"order_id": oid, "rider_id": placement.rider, "mode": "auto"}
             out.append(
