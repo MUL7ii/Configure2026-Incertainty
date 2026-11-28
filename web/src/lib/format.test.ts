@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  alternativesNote,
   causeLabel,
   constraintLabel,
   formatClock,
@@ -90,5 +91,20 @@ describe('formatPercent', () => {
     expect(formatPercent(92.5)).toBe('92.5%');
     expect(formatPercent(95)).toBe('95%');
     expect(formatPercent(91.96)).toBe('92%');
+  });
+});
+
+describe('alternativesNote', () => {
+  it('counts other riders for a single-order move', () => {
+    expect(alternativesNote(14, 1)).toBe('14 other riders were weighed for this order. This move saves the most time.');
+    expect(alternativesNote(1, 1)).toBe('1 other rider was weighed for this order. This move saves the most time.');
+  });
+
+  it('counts rider options across orders for a multi-order plan', () => {
+    expect(alternativesNote(40, 3)).toBe('40 other rider options were weighed across 3 orders. This plan saves the most time.');
+  });
+
+  it('says so when no other rider could take the order', () => {
+    expect(alternativesNote(0, 1)).toBe('No other rider could take this order.');
   });
 });

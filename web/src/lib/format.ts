@@ -82,3 +82,11 @@ const CONSTRAINT_LABELS: Record<Constraint, string> = {
 export function constraintLabel(c: Constraint): string {
   return CONSTRAINT_LABELS[c];
 }
+
+export function alternativesNote(alternatives: number, orderCount: number): string {
+  if (alternatives <= 0) return orderCount > 1 ? 'No other rider could take these orders.' : 'No other rider could take this order.';
+  if (orderCount > 1) {
+    return `${alternatives} other rider ${alternatives === 1 ? 'option was' : 'options were'} weighed across ${orderCount} orders. This plan saves the most time.`;
+  }
+  return `${alternatives} other ${alternatives === 1 ? 'rider was' : 'riders were'} weighed for this order. This move saves the most time.`;
+}

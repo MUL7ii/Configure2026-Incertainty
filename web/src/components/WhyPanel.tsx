@@ -3,7 +3,7 @@
 import { Button, ComposedModal, ModalBody, ModalHeader } from '@carbon/react';
 import { Checkmark, Subtract } from '@carbon/icons-react';
 import type { Order, Rider, Snapshot, Suggestion } from '@/lib/contract';
-import { causeLabel, constraintLabel, formatClock, formatMinutes, formatSlack, vehicleLabel } from '@/lib/format';
+import { alternativesNote, causeLabel, constraintLabel, formatClock, formatMinutes, formatSlack, vehicleLabel } from '@/lib/format';
 import { orderRisk, suggestionSummary } from '@/lib/selectors';
 import { RiskIcon, riskLabel } from './RiskIcon';
 
@@ -171,7 +171,7 @@ function SuggestionWhy({
 
       <h3 className="why__h">Alternatives considered</h3>
       <p className="why__note">
-        {explain.alternatives} {explain.alternatives === 1 ? 'rider was' : 'riders were'} compared. This move saves the most time.
+        {alternativesNote(explain.alternatives, suggestion.moves.length)}
       </p>
 
       <div className="why__actions">
