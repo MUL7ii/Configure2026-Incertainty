@@ -4,7 +4,7 @@ import logging
 import time
 from collections import defaultdict
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
 import solver as solving
@@ -324,6 +324,14 @@ class DispatchOptimizer:
         after = self._run(problem)
         if len(after) < len(before):
             return []
+        idle = self._idle_rescues(problem, before, after)
+        if idle:
+            problem.orders = [
+                replace(o, movable=False) if o.id in idle else o for o in problem.orders
+            ]
+            after = self._run(problem)
+            if len(after) < len(before):
+                return []
         late_before = solving.total_lateness(problem, before)
         late_after = solving.total_lateness(problem, after)
         saves = late_before - late_after
@@ -335,6 +343,20 @@ class DispatchOptimizer:
         if not moved or any(o.id in s.orders for s in self._open.values() for o in moved):
             return []
         return [self._suggestion(event, problem, before, after, moved, late_before, late_after)]
+
+    @staticmethod
+    def _idle_rescues(problem: Problem, before: Plan, after: Plan) -> set[str]:
+        def late(plan: Plan, order: Order) -> float:
+            return max(0.0, plan[order.id].arrival_s - order.due_s)
+
+        return {
+            o.id
+            for o in problem.orders
+            if o.picked
+            and o.id in after
+            and after[o.id].rider != o.rider
+            and late(after, o) >= late(before, o)
+        }
 
     def _problems_remain(self) -> bool:
         return bool(self._at_risk) or any(

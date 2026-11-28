@@ -362,3 +362,23 @@ def test_auto_mode_uses_a_rider_again_once_the_puncture_is_fixed(opt):
     feed(opt, [place("O1", TEYNAMPET, 1800, t=10)])
     out = kinds(feed(opt, positions([12, 26], ["R1", "R2", "R14"])), "dispatch.assignment")
     assert [e.data["rider_id"] for e in out] in (["R1"], ["R2"])
+
+
+def test_rescue_leaves_behind_orders_the_move_would_not_speed_up(make, road_net):
+    placement = load_app("dispatch-optimizer", "solver").Placement
+    calls = []
+
+    def everything_to_r2(problem, time_limit_ms=300):
+        calls.append(problem)
+        return {o.id: placement("R2" if o.movable else o.rider, 60.0) for o in problem.orders}
+
+    opt = make(solve_fn=everything_to_r2)
+    tight = 20 + travel_to(road_net, TEYNAMPET) + 100
+    setup = [register("R1"), register("R2")]
+    setup += [place("O1", TEYNAMPET, tight), place("O2", NANDANAM, 3500)]
+    setup += [assign("O1", "R1"), pick("O1", "R1"), assign("O2", "R1"), pick("O2", "R1")]
+    feed(opt, [*setup, *positions([10], ["R1", "R2"])])
+    opt.handle(ev("rider.stuck", 20, "R1", since_ts=at(0).isoformat(), lat=HUB.lat, lon=HUB.lon))
+    out = kinds(feed(opt, positions([31], ["R1", "R2"])), "dispatch.suggestion")
+    assert [m["order_id"] for m in out[0].data["moves"]] == ["O1"]
+    assert all(m["saves_s"] > 0 for m in out[0].data["moves"])
