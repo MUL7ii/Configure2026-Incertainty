@@ -36,7 +36,7 @@ def test_current_plan_replays_pickup_service_and_travel():
     p = problem([rider("R1")], [order("O1", 10, 1000, "R1")])
     plan = solver.current_plan(p)
     assert plan["O1"].rider == "R1"
-    assert plan["O1"].arrival_s == 30 + 100
+    assert plan["O1"].arrival_s == solver.PICKUP_S + 100
 
 
 def test_current_plan_visits_carried_orders_before_hub_pickups():
@@ -47,7 +47,7 @@ def test_current_plan_visits_carried_orders_before_hub_pickups():
     ]
     plan = solver.current_plan(problem([r], orders))
     assert plan["C"].arrival_s == 50
-    assert plan["W"].arrival_s == 50 + 120 + 250 + 30 + 50
+    assert plan["W"].arrival_s == 50 + 120 + 250 + solver.PICKUP_S + 50
 
 
 def test_stuck_rider_hold_delays_current_plan():
@@ -182,3 +182,14 @@ def test_non_finite_travel_times_do_not_break_the_model():
     plan = solver.solve(p, time_limit_ms=100)
     assert plan is not None
     assert set(plan) == {"O1", "O2"}
+
+
+def test_closed_rider_gets_no_new_orders_but_keeps_its_own():
+    closed = Rider("R1", 0, BIKE.cap_kg, BIKE.cap_l, BIKE, 0.0, False, True)
+    p = problem(
+        [closed, rider("R2", node=40)],
+        [order("N", 5, 900), order("K", 8, 900, "R1", movable=False)],
+    )
+    plan = solver.solve(p, time_limit_ms=100)
+    assert plan["N"].rider == "R2"
+    assert plan["K"].rider == "R1"

@@ -11,11 +11,12 @@ from ortools.constraint_solver import pywrapcp, routing_enums_pb2
 from clm_shared.fleet import Vehicle, can_carry
 from clm_shared.policy import SERVICE_S
 
-PICKUP_S = 30.0
+PICKUP_S = 90.0
 HORIZON_S = 6 * 3600
 LATE_WEIGHT = 100
+ARRIVAL_WEIGHT = 30
 UNIT = 10
-MIN_SEARCH_MS = 20
+MIN_SEARCH_MS = 80
 DROP_PENALTY = 10_000_000
 PINNED_PENALTY = 100_000_000
 MAX_TRAVEL_S = 3 * 3600
@@ -34,6 +35,8 @@ class Rider:
     vehicle: Vehicle
     hold_s: float = 0.0
     stuck: bool = False
+    closed: bool = False
+    reserved: bool = False
 
 
 @dataclass(frozen=True)
@@ -73,7 +76,11 @@ class Problem:
         return [
             r
             for r in self.riders
-            if can_carry(r.vehicle, order.bulk) and (not r.stuck or r.id == order.rider)
+            if can_carry(r.vehicle, order.bulk)
+            and (
+                (not r.stuck and not r.closed and (order.bulk or not r.reserved))
+                or r.id == order.rider
+            )
         ]
 
 
@@ -121,6 +128,7 @@ def greedy(problem: Problem) -> Plan:
 
 
 def solve(problem: Problem, time_limit_ms: int = 300) -> Plan | None:
+    started = time.perf_counter()
     riders, count = problem.riders, len(problem.riders)
     if not problem.orders:
         return {}
@@ -171,6 +179,8 @@ def solve(problem: Problem, time_limit_ms: int = 300) -> Plan | None:
     routing.SetArcCostEvaluatorOfAllVehicles(transit)
     routing.AddDimension(transit, 0, HORIZON_S, False, "T")
     clock = routing.GetDimensionOrDie("T")
+    routing.AddDimension(transit, 0, HORIZON_S, False, "A")
+    arrival = routing.GetDimensionOrDie("A")
     kg_demand = [0] * total
     l_demand = [0] * total
     for k, stop in enumerate(stops):
@@ -195,22 +205,26 @@ def solve(problem: Problem, time_limit_ms: int = 300) -> Plan | None:
     for v, rider in enumerate(riders):
         hold = min(HORIZON_S, max(0, _seconds(rider.hold_s)))
         clock.CumulVar(routing.Start(v)).SetRange(hold, hold)
+        arrival.CumulVar(routing.Start(v)).SetRange(hold, hold)
+    paired = {n for pair in pairs for n in pair}
     for k, stop in enumerate(stops):
         node_index = mgr.NodeToIndex(count + k)
         routing.VehicleVar(node_index).SetValues(allowed[k])
-        pinned = not stop.order.movable and stop.order.rider is not None
-        routing.AddDisjunction([node_index], PINNED_PENALTY if pinned else DROP_PENALTY)
+        if (count + k) not in paired:
+            pinned = not stop.order.movable and stop.order.rider is not None
+            routing.AddDisjunction([node_index], PINNED_PENALTY if pinned else DROP_PENALTY)
         if stop.kind == "drop":
+            arrival.SetCumulVarSoftUpperBound(node_index, 0, int(ARRIVAL_WEIGHT))
             clock.SetCumulVarSoftUpperBound(
                 node_index, min(HORIZON_S, max(0, _seconds(stop.order.due_s))), LATE_WEIGHT
             )
     solver = routing.solver()
     for pickup_node, drop_node in pairs:
         ip, idr = mgr.NodeToIndex(pickup_node), mgr.NodeToIndex(drop_node)
+        routing.AddDisjunction([ip, idr], DROP_PENALTY, 2)
         routing.AddPickupAndDelivery(ip, idr)
         solver.Add(routing.VehicleVar(ip) == routing.VehicleVar(idr))
         solver.Add(clock.CumulVar(ip) <= clock.CumulVar(idr))
-    started = time.perf_counter()
     solution = None
     for strategy in (
         routing_enums_pb2.FirstSolutionStrategy.PARALLEL_CHEAPEST_INSERTION,
