@@ -382,3 +382,24 @@ def test_rescue_leaves_behind_orders_the_move_would_not_speed_up(make, road_net)
     out = kinds(feed(opt, positions([31], ["R1", "R2"])), "dispatch.suggestion")
     assert [m["order_id"] for m in out[0].data["moves"]] == ["O1"]
     assert all(m["saves_s"] > 0 for m in out[0].data["moves"])
+
+
+def test_auto_mode_plans_a_carrying_riders_next_trip_from_the_hub(opt, road_net):
+    auto_world(opt)
+    feed(opt, [place("C1", TEYNAMPET, 3000, t=6), assign("C1", "R1", 7), pick("C1", "R1", 8)])
+    feed(opt, [place("O1", NANDANAM, 1800, t=10)])
+    problem = opt._problem(at(12), auto=True)
+    r1 = problem.rider("R1")
+    assert not r1.closed and r1.node == problem.hub
+    back = travel_to(road_net, TEYNAMPET) * 2
+    assert r1.hold_s == pytest.approx(back + 120, rel=0.4)
+    assert [o.id for o in problem.orders] == ["O1"]
+
+
+def test_auto_mode_waits_to_commit_until_the_rider_is_near_the_hub(opt):
+    feed(opt, [register("R1"), command_mode("auto"), pos(10, "R1", north=2500)])
+    feed(opt, [place("O1", TEYNAMPET, 3000, t=10)])
+    far = kinds(feed(opt, [pos(t, "R1", north=2500) for t in (12, 26, 41)]), "dispatch.assignment")
+    near = kinds(feed(opt, [pos(t, "R1", north=50) for t in (56, 71)]), "dispatch.assignment")
+    assert far == []
+    assert [(e.data["order_id"], e.data["rider_id"]) for e in near] == [("O1", "R1")]

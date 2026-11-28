@@ -14,7 +14,7 @@ from clm_shared.derive import derive
 from clm_shared.envelope import IST, Event
 from clm_shared.fleet import Vehicle, can_carry
 from clm_shared.places import ANNA_SALAI_BUFFER_M, ANNA_SALAI_POLYLINE, HUB, Hub
-from clm_shared.policy import DEFAULT_JAM_FACTOR, OVERLOAD_WAIT_S, STUCK_HOLD_S
+from clm_shared.policy import DEFAULT_JAM_FACTOR, OVERLOAD_WAIT_S, SERVICE_S, STUCK_HOLD_S
 from clm_shared.roads import RoadNetwork
 
 log = logging.getLogger("clm.optimizer")
@@ -31,6 +31,7 @@ AUTO_MAX_STOPS = 2
 BULK_CAPACITY_KG = 100.0
 CLAIM_RETRY_S = 60.0
 REQUEUE_PAD_S = 30.0
+COMMIT_WITHIN_S = 60.0
 
 SolveFn = Callable[..., Plan | None]
 
@@ -254,28 +255,36 @@ class DispatchOptimizer:
         return out
 
     def _problem(self, now: datetime, auto: bool) -> Problem:
-        carrying = {o.rider for o in self._orders.values() if o.rider and o.picked}
-        riders = [
-            Rider(
-                rid,
-                r.node,
-                r.vehicle.cap_kg,
-                r.vehicle.cap_l,
-                r.vehicle,
-                self._hold(r, now),
-                r.stuck_since is not None,
-                auto and rid in carrying,
-                auto and r.vehicle.cap_kg >= BULK_CAPACITY_KG,
+        travel = _Travel(self._net, now.astimezone(IST).hour, self._rain, self._jam_edges())
+        carried: dict[str, list[int]] = defaultdict(list)
+        for o in self._orders.values():
+            if o.rider and o.picked:
+                carried[o.rider].append(o.drop)
+        riders = []
+        for rid, r in sorted(self._riders.items()):
+            if r.vehicle is None or r.node < 0:
+                continue
+            node, hold = r.node, self._hold(r, now)
+            if auto and rid in carried:
+                node, hold = self._hub_node, hold + self._round_s(travel, r.node, carried[rid])
+            riders.append(
+                Rider(
+                    rid,
+                    node,
+                    r.vehicle.cap_kg,
+                    r.vehicle.cap_l,
+                    r.vehicle,
+                    hold,
+                    r.stuck_since is not None,
+                    reserved=auto and r.vehicle.cap_kg >= BULK_CAPACITY_KG,
+                )
             )
-            for rid, r in sorted(self._riders.items())
-            if r.vehicle is not None and r.node >= 0
-        ]
         known = {r.id for r in riders}
         stuck = {r.id for r in riders if r.stuck}
         orders: list[Order] = []
         for oid, o in sorted(self._orders.items()):
             if auto:
-                if o.rider is not None and o.rider not in known:
+                if o.picked or (o.rider is not None and o.rider not in known):
                     continue
                 movable = o.rider is None
             else:
@@ -286,8 +295,16 @@ class DispatchOptimizer:
             orders.append(
                 Order(oid, o.drop, due, o.kg, o.litres, o.bulk, o.rider, o.picked, movable)
             )
-        travel = _Travel(self._net, now.astimezone(IST).hour, self._rain, self._jam_edges())
         return Problem(riders, orders, self._hub_node, travel)
+
+    def _round_s(self, travel: _Travel, here: int, drops: list[int]) -> float:
+        left, total = list(drops), 0.0
+        while left:
+            nxt = min(left, key=lambda d: travel(here, d))
+            total += travel(here, nxt) + SERVICE_S
+            left.remove(nxt)
+            here = nxt
+        return total + travel(here, self._hub_node)
 
     def _jam_edges(self) -> dict[tuple[int, int], float] | None:
         if not self._jam:
@@ -426,6 +443,11 @@ class DispatchOptimizer:
             return False
         return order.claimed is None or (now - order.claimed).total_seconds() >= CLAIM_RETRY_S
 
+    @staticmethod
+    def _near(problem: Problem, rider_id: str) -> bool:
+        rider = problem.rider(rider_id)
+        return rider.hold_s + problem.travel(rider.node, problem.hub) <= COMMIT_WITHIN_S
+
     def _auto(self, event: Event) -> list[Event]:
         now = event.sim_ts
         if self._last_auto is None:
@@ -441,14 +463,14 @@ class DispatchOptimizer:
         plan = self._run(problem)
         room = defaultdict(lambda: AUTO_MAX_STOPS)
         for o in self._orders.values():
-            if o.rider is not None:
+            if o.rider is not None and not o.picked:
                 room[o.rider] -= 1
         out: list[Event] = []
         due = {o.id: o.due_s for o in problem.orders}
         placed = sorted((due[oid], oid) for oid in waiting if oid in plan)
         for _, oid in placed:
             placement = plan[oid]
-            if room[placement.rider] <= 0:
+            if room[placement.rider] <= 0 or not self._near(problem, placement.rider):
                 continue
             room[placement.rider] -= 1
             self._orders[oid].claimed = now
