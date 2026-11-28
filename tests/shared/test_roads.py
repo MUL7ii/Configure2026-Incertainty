@@ -131,7 +131,7 @@ def test_edges_near_polyline(net):
 @pytest.mark.realdata
 @pytest.mark.skipif(not REAL_DATA.exists(), reason="data/tnagar_drive.json.gz missing")
 class TestRealGraph:
-    @pytest.fixture(scope="class")
+    @pytest.fixture
     def real(self) -> RoadNetwork:
         return RoadNetwork.load(REAL_DATA)
 
@@ -143,6 +143,9 @@ class TestRealGraph:
     def test_graph_size_plausible(self, real):
         assert 2_500 < real.graph.number_of_nodes() < 4_000
         assert 6_000 < real.graph.number_of_edges() < 9_000
+
+    def test_graph_is_strongly_connected(self, real):
+        assert nx.is_strongly_connected(real.graph)
 
     def test_hub_snaps_close(self, real):
         node = real.nearest_node(13.0418, 80.2341)
