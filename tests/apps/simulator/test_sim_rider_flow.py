@@ -81,3 +81,17 @@ def test_rider_returns_to_hub_and_is_idle_again(make_world, net):
     assert haversine_m(last["lat"], last["lon"], HUB.lat, HUB.lon) < 150
     assert last["speed_kmh"] == 0
     assert world.riders["R1"].orders == []
+
+
+def test_overloaded_rider_loses_time_securing_the_load_before_leaving(make_world, net):
+    from clm_shared.policy import OVERLOAD_WAIT_S
+
+    world = make_world(demand=False, base_not_home_rate=0.0)
+    world.add_order(make_order(net, "O1", kg=20.0))
+    events = run(world, 1200)
+    (assigned,) = _for_order(events, "order.assigned")
+    (picked,) = _for_order(events, "order.picked_up")
+    rider = world.riders[assigned.rider_id]
+    assert rider.spec.vehicle.cap_kg < 20
+    waited = (picked.sim_ts - assigned.sim_ts).total_seconds()
+    assert 60 + OVERLOAD_WAIT_S <= waited <= 121 + OVERLOAD_WAIT_S

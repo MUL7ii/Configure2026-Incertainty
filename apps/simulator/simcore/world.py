@@ -9,6 +9,7 @@ from clm_shared.envelope import DEFAULT_HUB_ID, Event, make_event
 from clm_shared.fleet import BIKE, RiderSpec, default_fleet
 from clm_shared.geo import haversine_m
 from clm_shared.places import ANNA_SALAI_BUFFER_M, ANNA_SALAI_POLYLINE, HUB
+from clm_shared.policy import OVERLOAD_WAIT_S
 from clm_shared.roads import RoadNetwork
 from clm_shared.speed import speed_kmh
 
@@ -316,7 +317,12 @@ class World:
                 if rider.target not in rider.orders:
                     self._plan_next(rider)
             if rider.state is RiderState.PREP and self.clock.now >= rider.until:
-                events.extend(self._depart(rider))
+                if rider.overloaded and not rider.load_secured:
+                    rider.load_secured = True
+                    rider.until = self.clock.now + timedelta(seconds=OVERLOAD_WAIT_S)
+                else:
+                    rider.load_secured = False
+                    events.extend(self._depart(rider))
             elif rider.state is RiderState.RIDING:
                 events.extend(self._ride(rider))
             elif rider.state is RiderState.SERVING and self.clock.now >= rider.until:

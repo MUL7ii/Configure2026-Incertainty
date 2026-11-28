@@ -67,7 +67,17 @@ class Rider:
     failing: bool = False
     goal: int = 0
     rescues: list[Rescue] = field(default_factory=list)
+    load_secured: bool = False
 
     @property
     def rider_id(self) -> str:
         return self.spec.rider_id
+
+    @property
+    def overloaded(self) -> bool:
+        aboard = [o for o in self.orders if o.status in (OrderStatus.ASSIGNED, OrderStatus.CARRIED)]
+        vehicle = self.spec.vehicle
+        return (
+            sum(o.weight_kg for o in aboard) > vehicle.cap_kg
+            or sum(o.volume_l for o in aboard) > vehicle.cap_l
+        )
