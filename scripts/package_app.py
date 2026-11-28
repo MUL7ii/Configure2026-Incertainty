@@ -17,12 +17,19 @@ def app_names(root: Path = ROOT) -> list[str]:
     return sorted(p.name for p in (root / "apps").iterdir() if (p / "Dockerfile").is_file())
 
 
+RUNTIME = "runtime"
+
+
+def dockerfile_for(app: str, root: Path = ROOT) -> Path:
+    return root / RUNTIME / "Dockerfile" if app == RUNTIME else root / "apps" / app / "Dockerfile"
+
+
 def bundle_members(app: str, root: Path = ROOT) -> list[Path]:
-    app_dir = root / "apps" / app
-    if not (app_dir / "Dockerfile").is_file():
+    if not dockerfile_for(app, root).is_file():
         raise ValueError(f"unknown app: {app}")
+    own = ("apps", RUNTIME) if app == RUNTIME else (f"apps/{app}",)
     members: list[Path] = []
-    for rel in (*SHARED_PATHS, f"apps/{app}"):
+    for rel in (*SHARED_PATHS, *own):
         path = root / rel
         if path.is_file():
             members.append(path)
@@ -39,7 +46,7 @@ def build_bundle(app: str, out_dir: Path, root: Path = ROOT) -> Path:
     with tarfile.open(target, "w:gz") as tar:
         for path in bundle_members(app, root):
             tar.add(path, arcname=path.relative_to(root).as_posix())
-        dockerfile = (root / "apps" / app / "Dockerfile").read_bytes()
+        dockerfile = dockerfile_for(app, root).read_bytes()
         info = tarfile.TarInfo("Dockerfile")
         info.size = len(dockerfile)
         tar.addfile(info, io.BytesIO(dockerfile))
@@ -76,6 +83,17 @@ def env_spec(app: str, env: dict[str, str]) -> list[dict]:
         _var("KAFKA_SASL_MECHANISM", "SCRAM-SHA-512", "SASL mechanism"),
         _var("TOPIC_PREFIX", env.get("TOPIC_PREFIX", "incertainty_"), "Team topic prefix"),
     ]
+    if app == RUNTIME:
+        optional = [
+            _var("IN_TOPICS", "", "Transforms: logical input topics", mandatory=False),
+            _var("OUT_TOPIC", "", "Transforms: logical output topic", mandatory=False),
+            _var("GROUP", "", "Transforms: consumer group", mandatory=False),
+            _var("SIM_SEED", 42, "Simulator seed", "Integer", mandatory=False),
+            _var("SIM_SPEED", 5.0, "Simulator speed", "Float", mandatory=False),
+            _var("PORT", 8080, "Dispatch API port", "Integer", mandatory=False),
+            _var("CORS_ORIGIN", "*", "Dispatch API allowed origins", mandatory=False),
+        ]
+        return [_var("ROLE", "alert-router", "App to run: an apps/ folder name"), *spec, *optional]
     if app in TRANSFORM_TOPICS:
         in_topics, out_topic = TRANSFORM_TOPICS[app]
         spec += [
@@ -110,7 +128,7 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=ROOT / "dist")
     args = parser.parse_args()
     env = read_env_file(ROOT / ".env")
-    for app in args.apps or app_names():
+    for app in args.apps or [*app_names(), RUNTIME]:
         path = build_bundle(app, args.out)
         (args.out / f"{app}.env.json").write_text(json.dumps(env_spec(app, env), indent=2))
         print(f"{app}: {path} ({path.stat().st_size // 1024} KB)")

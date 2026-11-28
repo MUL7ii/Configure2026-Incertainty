@@ -1,0 +1,7 @@
+confluent-kafka>=2.5,<3
+fastapi>=0.115
+nats-py>=2.7,<3
+networkx>=3.2
+ortools>=9.10,<10
+pydantic>=2.7
+uvicorn[standard]>=0.30

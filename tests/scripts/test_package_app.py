@@ -45,3 +45,18 @@ def test_chain_topics_connect_end_to_end():
 def test_unknown_app_is_rejected():
     with pytest.raises(ValueError):
         package_app.bundle_members("nope")
+
+
+def test_runtime_bundle_carries_every_app_and_the_role_runner(tmp_path):
+    bundle = package_app.build_bundle("runtime", tmp_path)
+    with tarfile.open(bundle) as tar:
+        names = set(tar.getnames())
+        dockerfile = tar.extractfile("Dockerfile").read().decode()
+    assert {"apps/simulator/main.py", "apps/dispatch-api/main.py", "runtime/run_role.py"} <= names
+    assert "run_role.py" in dockerfile
+
+
+def test_runtime_env_spec_leads_with_role():
+    spec = package_app.env_spec("runtime", {})
+    assert spec[0]["env_name"] == "ROLE"
+    assert {"IN_TOPICS", "PORT", "SIM_SEED"} <= {v["env_name"] for v in spec}
