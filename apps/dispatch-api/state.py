@@ -16,6 +16,10 @@ MAX_ALERTS = 50
 DEFAULT_SIM_SPEED = 5
 
 
+def _pct(total: int, late: int) -> float:
+    return round(100.0 * (total - late) / total, 1) if total else 100.0
+
+
 class SnapshotState:
     def __init__(self) -> None:
         self._lock = threading.RLock()
@@ -26,6 +30,9 @@ class SnapshotState:
         self._alerts: deque[dict[str, Any]] = deque(maxlen=MAX_ALERTS)
         self._scenarios: list[str] = []
         self._speeds: dict[str, dict[str, float]] = {}
+        self._delivered = 0
+        self._late = 0
+        self._split: dict[str, list[int]] = {"naive": [0, 0], "auto": [0, 0]}
         self._sim_ts: datetime | None = None
         self._pruned_at: datetime | None = None
         self._mode = "suggest"
@@ -51,6 +58,8 @@ class SnapshotState:
                 "mode": self._mode,
                 "sim_speed": self._sim_speed,
                 "hub": {"hub_id": HUB.id, "lat": HUB.lat, "lon": HUB.lon, "name": HUB_NAME},
+                "kpis": self._kpis(carried),
+                "naive_vs_auto": self._naive_vs_auto(),
                 "riders": [
                     dict(r, orders=carried.get(r["rider_id"], [])) for r in self._riders.values()
                 ],
@@ -183,6 +192,17 @@ class SnapshotState:
         self._closed_at[event.order_id] = event.sim_ts
 
     def _on_order_delivered(self, event: Event) -> None:
+        order = self._order(event.order_id)
+        if order["status"] != "delivered":
+            late = order["promise_ts"] is not None and event.sim_ts > datetime.fromisoformat(
+                order["promise_ts"]
+            )
+            group = self._split["naive" if order["assigned_by"] == "naive" else "auto"]
+            self._delivered += 1
+            group[0] += 1
+            if late:
+                self._late += 1
+                group[1] += 1
         self._close(event, "delivered")
 
     def _on_order_attempt_failed(self, event: Event) -> None:
@@ -206,6 +226,31 @@ class SnapshotState:
 
     def _on_order_recovered(self, event: Event) -> None:
         self._order(event.order_id).update(slack_s=event.data["slack_s"], at_risk=False)
+
+    def _kpis(self, carried: dict[str, list[str]]) -> dict[str, Any]:
+        open_orders = [o for o in self._orders.values() if o["status"] in ("placed", *OPEN)]
+        stuck = sum(1 for r in self._riders.values() if r["stuck"])
+        active = sum(1 for r in self._riders.values() if not r["stuck"] and r["rider_id"] in carried)
+        return {
+            "on_time_pct": _pct(self._delivered, self._late),
+            "delivered": self._delivered,
+            "late": self._late,
+            "open_orders": len(open_orders),
+            "at_risk": sum(1 for o in open_orders if o["at_risk"]),
+            "riders_active": active,
+            "riders_idle": len(self._riders) - active - stuck,
+            "riders_stuck": stuck,
+            "overloaded": sum(1 for r in self._riders.values() if r["overloaded"]),
+        }
+
+    def _naive_vs_auto(self) -> dict[str, float] | None:
+        naive, auto = self._split["naive"], self._split["auto"]
+        if not naive[0] or not auto[0]:
+            return None
+        return {
+            "naive_on_time_pct": _pct(*naive),
+            "auto_on_time_pct": _pct(*auto),
+        }
 
     def _prune(self) -> None:
         now = self._sim_ts
