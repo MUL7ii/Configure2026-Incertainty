@@ -22,10 +22,13 @@ GRAPH_NAME = "tnagar_drive.json.gz"
 CONSUMER_GROUP = "simulator"
 
 
-def graph_path(env: Mapping[str, str]) -> Path:
-    here = Path(__file__).resolve().parent
+def graph_candidates(env: Mapping[str, str], here: Path) -> list[Path]:
     candidates = [Path(env["GRAPH_PATH"])] if env.get("GRAPH_PATH") else []
-    candidates += [here / "data" / GRAPH_NAME, here.parents[1] / "data" / GRAPH_NAME]
+    return candidates + [base / "data" / GRAPH_NAME for base in (here, *here.parents)]
+
+
+def graph_path(env: Mapping[str, str]) -> Path:
+    candidates = graph_candidates(env, Path(__file__).resolve().parent)
     for path in candidates:
         if path.exists():
             return path
