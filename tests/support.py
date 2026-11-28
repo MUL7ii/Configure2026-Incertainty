@@ -36,3 +36,11 @@ def load_app(name: str, module: str = "transform") -> ModuleType:
         for stale in ("transform", "solver"):
             sys.modules.pop(stale, None)
     return loaded
+
+
+def offset(
+    lat: float, lon: float, north_m: float = 0.0, east_m: float = 0.0
+) -> tuple[float, float]:
+    from math import cos, radians
+
+    return lat + north_m / 111_195.0, lon + east_m / (111_195.0 * cos(radians(lat)))
