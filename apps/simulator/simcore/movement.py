@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import random
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from itertools import pairwise
 from typing import Final
 
-from clm_shared.geo import LatLon, bearing_deg
+from clm_shared.geo import LatLon, bearing_deg, haversine_m
 from clm_shared.roads import Edge, Route
 
 SPEED_NOISE: Final = 0.15
@@ -30,11 +31,17 @@ class Path:
     @classmethod
     def from_route(cls, route: Route, rng: random.Random) -> Path:
         edges = zip(route.nodes, route.nodes[1:], strict=False)
-        legs = [
-            PathLeg(leg.len_m, leg.road_class, edge, 1.0 + rng.uniform(-SPEED_NOISE, SPEED_NOISE))
-            for leg, edge in zip(route.legs, edges, strict=True)
-        ]
-        return cls(list(route.coords), legs)
+        coords, legs = list(route.coords[:1]), []
+        for leg, edge, end in zip(route.legs, edges, route.coords[1:], strict=True):
+            noise = 1.0 + rng.uniform(-SPEED_NOISE, SPEED_NOISE)
+            points = [coords[-1], *leg.shape, end]
+            spans = [haversine_m(*a, *b) for a, b in pairwise(points)]
+            total = sum(spans)
+            for point, span in zip(points[1:], spans, strict=True):
+                share = span / total if total else 1.0 / len(spans)
+                legs.append(PathLeg(leg.len_m * share, leg.road_class, edge, noise))
+                coords.append(point)
+        return cls(coords, legs)
 
     @property
     def done(self) -> bool:
@@ -76,5 +83,15 @@ class Path:
         if a != b:
             self.heading = bearing_deg(*a, *b)
 
-    def with_head(self, here: LatLon, head: PathLeg) -> Path:
-        return Path([here, *self.coords], [head, *self.legs])
+    def rest_of_edge(self, here: LatLon) -> Path:
+        leg = self.legs[self.idx]
+        end = self.idx + 1
+        while end < len(self.legs) and self.legs[end].edge == leg.edge:
+            end += 1
+        head = replace(leg, len_m=leg.len_m - self.off_m)
+        return Path(
+            [here, *self.coords[self.idx + 1 : end + 1]], [head, *self.legs[self.idx + 1 : end]]
+        )
+
+    def then(self, other: Path) -> Path:
+        return Path([*self.coords, *other.coords[1:]], [*self.legs, *other.legs])

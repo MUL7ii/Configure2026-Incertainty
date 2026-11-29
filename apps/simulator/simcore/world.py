@@ -366,10 +366,10 @@ class World:
         current = rider.path.current_leg if rider.path is not None else None
         if current is None:
             return Path.from_route(self.net.route(rider.node, rider.goal, hour), self.rng)
-        ahead = rider.path
-        rest = Path.from_route(self.net.route(current.edge[1], rider.goal, hour), self.rng)
-        head = PathLeg(current.len_m - ahead.off_m, current.road_class, current.edge, current.noise)
-        return rest.with_head((rider.lat, rider.lon), head)
+        head = rider.path.rest_of_edge((rider.lat, rider.lon))
+        return head.then(
+            Path.from_route(self.net.route(current.edge[1], rider.goal, hour), self.rng)
+        )
 
     def _leg_kmh(self, leg: PathLeg) -> float:
         jammed = self.board.is_active("jam") and leg.edge in self._corridor_edges()

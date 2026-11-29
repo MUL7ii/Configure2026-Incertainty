@@ -47,15 +47,30 @@ def pick_highway(value: object) -> str:
     return str(tags[0])
 
 
+def interior_shape(graph, u: int, v: int, data: dict) -> list[list[float]]:
+    line = data.get("geometry")
+    if line is None:
+        return []
+    points = [[round(y, 6), round(x, 6)] for x, y in line.coords]
+    start = graph.nodes[u]
+    if (points[0][0] - start["y"]) ** 2 + (points[0][1] - start["x"]) ** 2 > (
+        points[-1][0] - start["y"]
+    ) ** 2 + (points[-1][1] - start["x"]) ** 2:
+        points.reverse()
+    return points[1:-1]
+
+
 def to_slim(graph) -> dict:
     nodes = {str(n): [round(d["y"], 6), round(d["x"], 6)] for n, d in graph.nodes(data=True)}
     edges: dict[tuple[int, int], list] = {}
     for u, v, d in graph.edges(data=True):
+        shape = interior_shape(graph, u, v, d)
         row = [u, v, round(float(d["length"]), 1), pick_highway(d["highway"])]
         if (u, v) not in edges or row[2] < edges[(u, v)][2]:
-            edges[(u, v)] = row
+            edges[(u, v)] = [*row, shape] if shape else row
         if d.get("oneway") is False and (v, u) not in edges:
-            edges[(v, u)] = [v, u, row[2], row[3]]
+            back = [v, u, row[2], row[3]]
+            edges[(v, u)] = [*back, shape[::-1]] if shape else back
     return {"nodes": nodes, "edges": list(edges.values())}
 
 

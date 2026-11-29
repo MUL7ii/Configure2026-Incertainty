@@ -24,6 +24,7 @@ class Leg:
     len_m: float
     road_class: str
     seconds: float
+    shape: tuple[LatLon, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -58,10 +59,13 @@ class RoadNetwork:
         graph = nx.DiGraph()
         for node_id, (lat, lon) in raw["nodes"].items():
             graph.add_node(int(node_id), lat=lat, lon=lon)
-        for u, v, len_m, highway in raw["edges"]:
+        for u, v, len_m, highway, *rest in raw["edges"]:
             current = graph.get_edge_data(u, v)
             if current is None or len_m < current["len_m"]:
-                graph.add_edge(u, v, len_m=float(len_m), hw=normalize_road_class(highway))
+                shape = tuple((lat, lon) for lat, lon in rest[0]) if rest else ()
+                graph.add_edge(
+                    u, v, len_m=float(len_m), hw=normalize_road_class(highway), shape=shape
+                )
         return cls(graph)
 
     @classmethod
@@ -146,7 +150,7 @@ class RoadNetwork:
         legs = []
         for u, v in zip(nodes, nodes[1:], strict=False):
             data = self.graph[u][v]
-            legs.append(Leg(data["len_m"], data["hw"], weight(u, v, data)))
+            legs.append(Leg(data["len_m"], data["hw"], weight(u, v, data), data["shape"]))
         return Route(nodes, [self.latlon(n) for n in nodes], legs)
 
 

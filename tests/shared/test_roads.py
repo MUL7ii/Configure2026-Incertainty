@@ -186,3 +186,28 @@ def test_travel_times_from_respects_rain_and_unreachable(net):
     wet = net.travel_times_from(1, hour=12, rain=True)
     assert wet[3] > dry[3]
     assert net.travel_times_from(5, hour=12) == {5: 0}
+
+
+BENT = {
+    "nodes": {"1": [13.000, 80.000], "2": [13.000, 80.010]},
+    "edges": [
+        [1, 2, 1300.0, "primary", [[13.005, 80.005]]],
+        [2, 1, 1300.0, "primary", [[13.005, 80.005]]],
+    ],
+}
+
+
+def test_route_legs_carry_the_road_shape_between_junctions():
+    route = RoadNetwork.from_dict(BENT).route(1, 2, hour=12)
+    assert route.legs[0].shape == ((13.005, 80.005),)
+
+
+def test_edges_without_shape_are_straight():
+    net = RoadNetwork.from_dict(SYNTHETIC)
+    assert all(leg.shape == () for leg in net.route(1, 3, hour=12).legs)
+
+
+def test_real_graph_keeps_curved_road_shapes():
+    real = RoadNetwork.load(REAL_DATA)
+    shaped = sum(1 for _, _, d in real.graph.edges(data=True) if d["shape"])
+    assert shaped > real.graph.number_of_edges() // 4

@@ -63,7 +63,10 @@ def test_rider_follows_the_route_with_monotonic_progress(make_world, net):
     ]
     ride = ride[: next(i for i, d in enumerate(ride) if (d["lat"], d["lon"]) == route.coords[-1])]
     points = [(d["lat"], d["lon"]) for d in ride]
-    segments = list(zip(route.coords, route.coords[1:], strict=False))
+    road = [route.coords[0]]
+    for leg, end in zip(route.legs, route.coords[1:], strict=True):
+        road += [*leg.shape, end]
+    segments = list(zip(road, road[1:], strict=False))
     current = 0
     for point in points:
         gaps = [distance_to_polyline_m(*point, seg) for seg in segments[current:]]
