@@ -15,6 +15,7 @@ PRUNE_EVERY = timedelta(seconds=10)
 OPEN = ("assigned", "picked_up")
 MAX_ALERTS = 50
 DEFAULT_SIM_SPEED = 5
+RESTART_GAP = timedelta(hours=1)
 
 
 def _pct(total: int, late: int) -> float:
@@ -24,6 +25,12 @@ def _pct(total: int, late: int) -> float:
 class SnapshotState:
     def __init__(self) -> None:
         self._lock = threading.RLock()
+        self._listeners: list[Callable[[Event], None]] = []
+        self._events_seen = 0
+        self._sim_speed: float = DEFAULT_SIM_SPEED
+        self._reset()
+
+    def _reset(self) -> None:
         self._riders: dict[str, dict[str, Any]] = {}
         self._orders: dict[str, dict[str, Any]] = {}
         self._closed_at: dict[str, datetime] = {}
@@ -31,15 +38,12 @@ class SnapshotState:
         self._alerts: deque[dict[str, Any]] = deque(maxlen=MAX_ALERTS)
         self._scenarios: list[str] = []
         self._speeds: dict[str, dict[str, float]] = {}
-        self._listeners: list[Callable[[Event], None]] = []
-        self._events_seen = 0
         self._delivered = 0
         self._late = 0
         self._split: dict[str, list[int]] = {"naive": [0, 0], "auto": [0, 0]}
         self._sim_ts: datetime | None = None
         self._pruned_at: datetime | None = None
         self._mode = "suggest"
-        self._sim_speed: float = DEFAULT_SIM_SPEED
 
     def add_listener(self, listener: Callable[[Event], None]) -> None:
         self._listeners.append(listener)
@@ -68,6 +72,8 @@ class SnapshotState:
             }
 
     def _fold(self, event: Event) -> None:
+        if self._sim_ts is not None and event.sim_ts < self._sim_ts - RESTART_GAP:
+            self._reset()
         self._sim_ts = max(self._sim_ts or event.sim_ts, event.sim_ts)
         handler = getattr(self, "_on_" + event.type.replace(".", "_"), None)
         if handler is not None:

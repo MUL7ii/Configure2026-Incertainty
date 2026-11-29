@@ -6,6 +6,7 @@ import signal
 import threading
 import time
 from collections.abc import Callable, Mapping
+from datetime import datetime, timedelta
 from typing import Protocol
 
 from .bus import Bus, make_bus, topic
@@ -15,6 +16,7 @@ log = logging.getLogger("clm.runner")
 
 FLUSH_EVERY = 200
 FLUSH_INTERVAL_S = 0.5
+RESTART_GAP = timedelta(hours=1)
 
 
 class Transform(Protocol):
@@ -30,11 +32,17 @@ def run_transform(
     *,
     flush_every: int = FLUSH_EVERY,
     stop: threading.Event | None = None,
+    rebuild: Callable[[], Transform] | None = None,
 ) -> None:
     pending = 0
     last_flush = time.monotonic()
+    latest: datetime | None = None
     try:
         for event in bus.consume(in_topics, group):
+            if latest is not None and event.sim_ts < latest - RESTART_GAP and rebuild:
+                log.info("simulated clock jumped back to %s; starting fresh", event.sim_ts)
+                transform, latest = rebuild(), None
+            latest = event.sim_ts if latest is None else max(latest, event.sim_ts)
             bus.publish(out_topic, event)
             try:
                 derived = transform.handle(event)
@@ -90,7 +98,15 @@ def main_from_env(
     previous = {sig: signal.signal(sig, on_term) for sig in (signal.SIGTERM, signal.SIGINT)}
     try:
         log.info("transform %s: %s -> %s", group, in_topics, out_topic)
-        run_transform(transform_factory(), bus, in_topics, out_topic, group, stop=stop)
+        run_transform(
+            transform_factory(),
+            bus,
+            in_topics,
+            out_topic,
+            group,
+            stop=stop,
+            rebuild=transform_factory,
+        )
     finally:
         bus.close()
         for sig, handler in previous.items():

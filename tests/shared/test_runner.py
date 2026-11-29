@@ -82,3 +82,26 @@ def test_main_from_env_restores_signal_handler():
         bus=MemoryBus(),
     )
     assert signal.getsignal(signal.SIGTERM) == before
+
+
+class Counter:
+    built = 0
+
+    def __init__(self):
+        Counter.built += 1
+        self.seen = 0
+
+    def handle(self, event):
+        self.seen += 1
+        return [ev("rider.state", 0, event.rider_id, state=f"seen-{self.seen}")]
+
+
+def test_a_simulator_restart_rebuilds_the_transform_state():
+    Counter.built = 0
+    bus = MemoryBus()
+    for t in (7200, 7201, 10):
+        bus.publish("in", ev("rider.position", t, "R1"))
+    run_transform(Counter(), bus, ["in"], "out", "g", rebuild=Counter)
+    states = [e.data["state"] for e in bus.published("out") if e.type == "rider.state"]
+    assert states == ["seen-1", "seen-2", "seen-1"]
+    assert Counter.built == 2
