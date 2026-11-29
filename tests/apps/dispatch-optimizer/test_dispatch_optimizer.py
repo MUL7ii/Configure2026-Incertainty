@@ -441,3 +441,20 @@ def test_overloaded_rider_takes_no_new_orders_in_suggestions(opt):
     assert r1.closed
     o1 = next(o for o in problem.orders if o.id == "O1")
     assert "R1" in {r.id for r in problem.allowed(o1)}
+
+
+def test_capacity_only_split_moves_nothing_but_the_overloaded_riders_orders(opt):
+    spots = [TEYNAMPET, WEST_MAMBALAM, NANDANAM]
+    riders = [f"R{i}" for i in range(1, 9)]
+    events = [register(r) for r in riders]
+    events += [place("O1", TEYNAMPET, 3000, kg=8), place("O2", WEST_MAMBALAM, 3000, kg=7)]
+    events += [assign("O1", "R1"), assign("O2", "R1")]
+    for i, r in enumerate(riders[1:6], start=3):
+        events += [place(f"O{i}", spots[i % 3], 2400 + 60 * i, kg=5), assign(f"O{i}", r)]
+    events += positions([10], riders)
+    feed(opt, events)
+    opt.handle(ev("rider.overloaded", 12, "R1", kg_over=3, l_over=0, orders=["O1", "O2"]))
+    out = kinds(feed(opt, positions([23], riders)), "dispatch.suggestion")
+    assert [e.data["kind"] for e in out] == ["split"]
+    assert {m["from"] for m in out[0].data["moves"]} == {"R1"}
+    assert len(out[0].data["moves"]) == 1

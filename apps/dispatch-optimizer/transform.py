@@ -356,12 +356,43 @@ class DispatchOptimizer:
         if self._problems_remain():
             self._trigger_at = now + timedelta(seconds=RETRY_S - DEBOUNCE_S)
         moved = [o for o in problem.orders if after[o.id].rider != o.rider]
-        relieves = saves >= 0 and any(self._riders[o.rider].overloaded for o in moved)
-        if saves < MIN_SAVING_S and not relieves:
-            return []
+        if saves < MIN_SAVING_S:
+            heavy = {o.rider for o in moved if self._riders[o.rider].overloaded}
+            if saves < 0 or not heavy:
+                return []
+            problem.orders = [
+                o if o.rider in heavy else replace(o, movable=False) for o in problem.orders
+            ]
+            after = self._run(problem)
+            late_after = solving.total_lateness(problem, after)
+            if len(after) < len(before) or late_after > late_before:
+                return []
+            moved = [o for o in problem.orders if after[o.id].rider != o.rider]
+            kept = self._fewest_to_fit(problem, moved, heavy)
+            after = {**after, **{o.id: before[o.id] for o in moved if o not in kept}}
+            moved = kept
         if not moved or any(o.id in s.orders for s in self._open.values() for o in moved):
             return []
         return [self._suggestion(event, problem, before, after, moved, late_before, late_after)]
+
+    @staticmethod
+    def _fewest_to_fit(problem: Problem, moved: list[Order], heavy: set[str]) -> list[Order]:
+        chosen: list[Order] = []
+        for rid in sorted(heavy):
+            rider = problem.rider(rid)
+            own = [o for o in problem.orders if o.rider == rid]
+            kg, litres = sum(o.kg for o in own), sum(o.litres for o in own)
+            candidates = sorted(
+                (o for o in moved if o.rider == rid),
+                key=lambda o: (can_carry(rider.vehicle, o.bulk), -o.kg, -o.litres),
+            )
+            for o in candidates:
+                fits = kg <= rider.cap_kg and litres <= rider.cap_l
+                if fits and can_carry(rider.vehicle, o.bulk):
+                    break
+                chosen.append(o)
+                kg, litres = kg - o.kg, litres - o.litres
+        return chosen
 
     @staticmethod
     def _idle_rescues(problem: Problem, before: Plan, after: Plan) -> set[str]:
