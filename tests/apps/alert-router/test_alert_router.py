@@ -147,3 +147,18 @@ def test_split_that_saves_no_time_says_it_restores_capacity(router):
     }
     alert = alert_of(router.handle(ev("dispatch.suggestion", 5, **data)))
     assert alert.data["message"].endswith("brings the vehicle back within capacity")
+
+
+def test_an_order_hovering_at_its_promise_raises_one_alert_not_a_stream(router):
+    flaps = []
+    for t in (0, 40, 80, 120, 160):
+        flaps.append(ev("order.at_risk", t, "R1", "O1", slack_s=60, causes=[]))
+        flaps.append(ev("order.recovered", t + 20, "R1", "O1", slack_s=170))
+    codes = [a.data["code"] for e in flaps for a in router.handle(e)]
+    assert codes == ["AT_RISK"]
+
+
+def test_recovery_is_reported_once_the_order_has_settled(router):
+    router.handle(ev("order.at_risk", 0, "R1", "O1", slack_s=60, causes=[]))
+    out = router.handle(ev("order.recovered", 200, "R1", "O1", slack_s=300))
+    assert [a.data["code"] for a in out] == ["RECOVERED"]

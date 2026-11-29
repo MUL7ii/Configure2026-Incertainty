@@ -7,6 +7,7 @@ from clm_shared.derive import derive
 from clm_shared.envelope import Event
 
 DEDUPE_S = 60.0
+SETTLE_S = 180.0
 
 CAUSE_WORDS = {
     "traffic": "traffic",
@@ -40,6 +41,7 @@ def _num(value: float) -> str:
 class AlertRouter:
     def __init__(self) -> None:
         self._seen: dict[tuple[str, str], datetime] = {}
+        self._risk_seen: dict[str, datetime] = {}
         self._count = 0
 
     def handle(self, event: Event) -> list[Event]:
@@ -47,8 +49,13 @@ class AlertRouter:
         if draft is None:
             return []
         key = (draft.code, draft.ref)
-        last = self._seen.get(key)
-        if last is not None and (event.sim_ts - last).total_seconds() < DEDUPE_S:
+        if event.type == "order.recovered":
+            last_risk = self._risk_seen.get(event.order_id)
+            if last_risk is not None and (event.sim_ts - last_risk).total_seconds() < SETTLE_S:
+                return []
+        if event.type == "order.at_risk":
+            self._risk_seen[event.order_id] = event.sim_ts
+        if self._recent(key, event.sim_ts, SETTLE_S if draft.code == "AT_RISK" else DEDUPE_S):
             return []
         self._seen[key] = event.sim_ts
         self._count += 1
@@ -60,6 +67,10 @@ class AlertRouter:
             "refs": draft.refs,
         }
         return [derive(event, "alert", rider_id=draft.rider_id, order_id=draft.order_id, data=data)]
+
+    def _recent(self, key: tuple[str, str], now: datetime, window_s: float) -> bool:
+        last = self._seen.get(key)
+        return last is not None and (now - last).total_seconds() < window_s
 
     def _draft(self, event: Event) -> _Draft | None:
         rider, order, data = event.rider_id, event.order_id, event.data
