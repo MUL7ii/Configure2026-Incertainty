@@ -10,6 +10,7 @@ from clm_shared.geo import haversine_m
 STATIONARY_M = 25.0
 STUCK_AFTER_S = 180.0
 STUCK_AT_DROP_S = 360.0
+ZONE_STATES = frozenset({"at_hub", "at_drop"})
 
 
 @dataclass
@@ -27,7 +28,11 @@ class StuckDetector:
 
     def handle(self, event: Event) -> list[Event]:
         if event.type == "rider.state":
+            previous = self._state.get(event.rider_id)
             self._state[event.rider_id] = event.data["state"]
+            track = self._tracks.get(event.rider_id)
+            if previous in ZONE_STATES and track is not None and not track.stuck:
+                track.since = event.sim_ts
         elif event.type == "rider.position":
             return self._on_position(event)
         return []
@@ -64,6 +69,7 @@ class StuckDetector:
                 "since_ts": track.since.astimezone(IST).isoformat(),
                 "lat": track.lat,
                 "lon": track.lon,
+                "where": "drop" if state == "at_drop" else "road",
             }
             return [derive(event, "rider.stuck", rider_id=rider_id, data=data)]
         return []

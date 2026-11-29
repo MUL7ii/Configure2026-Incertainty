@@ -162,3 +162,11 @@ def test_recovery_is_reported_once_the_order_has_settled(router):
     router.handle(ev("order.at_risk", 0, "R1", "O1", slack_s=60, causes=[]))
     out = router.handle(ev("order.recovered", 200, "R1", "O1", slack_s=300))
     assert [a.data["code"] for a in out] == ["RECOVERED"]
+
+
+def test_stuck_at_a_drop_says_so(router):
+    event = ev(
+        "rider.stuck", 400, "R7", since_ts=at(0).isoformat(), lat=13.0, lon=80.2, where="drop"
+    )
+    msg = alert_of(router.handle(event)).data["message"]
+    assert msg == "Rider R7 has not moved for 7 min at a drop"

@@ -78,7 +78,12 @@ class AlertRouter:
             case "rider.stuck":
                 since = datetime.fromisoformat(data["since_ts"])
                 mins = _minutes((event.sim_ts - since).total_seconds())
-                text = f"Rider {rider} has not moved for {mins} min, away from the hub and any drop"
+                place = (
+                    " at a drop"
+                    if data.get("where") == "drop"
+                    else ", away from the hub and any drop"
+                )
+                text = f"Rider {rider} has not moved for {mins} min{place}"
                 return _Draft("critical", "STUCK", rider, text, {"rider_id": rider}, rider_id=rider)
             case "order.at_risk":
                 return _Draft(

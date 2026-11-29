@@ -31,6 +31,7 @@ def test_flags_rider_after_three_stationary_minutes_once(detector):
     assert stuck.sim_ts == at(180)
     assert stuck.data["since_ts"] == at(0).isoformat()
     assert stuck.data["lat"] == pytest.approx(SPOT[0])
+    assert stuck.data["where"] == "road"
     assert feed(detector, [pos(t) for t in range(190, 400, 10)]) == []
 
 
@@ -65,6 +66,7 @@ def test_stranded_at_a_drop_for_six_minutes_is_stuck(detector):
     assert [e.type for e in out] == ["rider.stuck"]
     assert out[0].sim_ts == at(360)
     assert out[0].data["since_ts"] == at(0).isoformat()
+    assert out[0].data["where"] == "drop"
 
 
 def test_recovered_when_moving_again_reports_duration(detector):
@@ -80,3 +82,11 @@ def test_riders_tracked_independently(detector):
     events += [pos(t, north=t * 5, rider="R2", speed=18) for t in range(0, 181, 10)]
     out = feed(detector, events)
     assert [(e.type, e.rider_id) for e in out] == [("rider.stuck", "R1")]
+
+
+def test_leaving_the_drop_state_restarts_the_clock(detector):
+    detector.handle(ev("rider.state", 0, "R1", state="at_drop"))
+    assert feed(detector, [pos(t) for t in range(0, 301, 10)]) == []
+    detector.handle(ev("rider.state", 300, "R1", state="idle"))
+    assert feed(detector, [pos(t) for t in range(310, 471, 10)]) == []
+    assert [e.type for e in feed(detector, [pos(480)])] == ["rider.stuck"]
