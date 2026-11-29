@@ -4,6 +4,8 @@ A real-time control tower for a quick-commerce dark store in T. Nagar, Chennai. 
 
 Built for Configure 2026, track **Logistics and Last-Mile Optimization**.
 
+**Live demo:** https://mul7ii.github.io/Configure2026-Incertainty/ (the dashboard on built-in demo data; the live version reads the Condense pipeline).
+
 ## The problem
 
 A dispatcher at a 10-minute-delivery hub juggles 15 riders on mixed vehicles in some of Chennai's densest streets. When it rains, Anna Salai jams, a rider gets a puncture or a lunch rush hits, they find out from an angry customer, not from a screen. Naive "nearest free rider" dispatch also puts a 20 kg order on a bike built for 12.
@@ -51,7 +53,7 @@ Every transform passes upstream events through unchanged and appends its own der
 - **At-risk and Alerts tabs**, plus a **Scenarios** drawer: Rain, Jam on Anna Salai, Puncture (pick the rider), Lunch surge, Customer not home.
 - **Suggest / Auto** dispatch mode and a 1x / 5x / 10x simulation speed.
 
-Without `NEXT_PUBLIC_DISPATCH_URL` the dashboard runs on built-in demo data and labels itself "Demo data".
+Without `NEXT_PUBLIC_DISPATCH_URL` the dashboard runs on built-in demo data and labels itself "Demo data". That build is published to GitHub Pages by [.github/workflows/pages.yml](.github/workflows/pages.yml).
 
 ## Run it locally
 
@@ -113,10 +115,12 @@ Auto is not yet better than an experienced dispatcher's rule of thumb on punctua
 ## Tests
 
 ```bash
-.venv/Scripts/python -m pytest -q     # about 400 tests: simulator, every transform, API, runtime, packaging
+.venv/Scripts/python -m pytest -q     # 436 tests: simulator, every transform, API, runtime, packaging
 .venv/Scripts/ruff check .
-cd web && npm test                    # Vitest: dashboard logic and components
+cd web && npm test                    # 110 Vitest tests: dashboard logic and components
 ```
+
+The same checks run on every push in [.github/workflows/ci.yml](.github/workflows/ci.yml).
 
 ## Repository layout
 

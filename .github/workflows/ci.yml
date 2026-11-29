@@ -31,6 +31,8 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      - name: Install the Linux bundler binding missing from the Windows-made lockfile
+        run: npm install --no-save "@rolldown/binding-linux-x64-gnu@$(node -p "require('rolldown/package.json').version")"
       - run: npx tsc --noEmit
       - run: npm run lint
       - run: npm test
