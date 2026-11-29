@@ -6,6 +6,7 @@ import type { Snapshot } from '@/lib/contract';
 import { riskLabel } from './RiskIcon';
 import { groupOrdersByRider, idleAtHub, orderRisk, riderRows } from '@/lib/selectors';
 import { markerClassName } from '@/lib/marker';
+import { withBasePath } from '@/lib/base-path';
 
 interface Props {
   snapshot: Snapshot;
@@ -14,7 +15,7 @@ interface Props {
   onSelectOrder: (id: string) => void;
 }
 
-maplibregl.setWorkerUrl('/maplibre/maplibre-gl-worker.mjs');
+maplibregl.setWorkerUrl(withBasePath('/maplibre/maplibre-gl-worker.mjs'));
 
 const MAP_STYLE: maplibregl.StyleSpecification = {
   version: 8,
