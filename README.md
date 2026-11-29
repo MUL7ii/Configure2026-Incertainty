@@ -115,7 +115,7 @@ Auto is not yet better than an experienced dispatcher's rule of thumb on punctua
 ## Tests
 
 ```bash
-.venv/Scripts/python -m pytest -q     # 436 tests: simulator, every transform, API, runtime, packaging
+.venv/Scripts/python -m pytest -q     # 438 tests: simulator, every transform, API, runtime, packaging
 .venv/Scripts/ruff check .
 cd web && npm test                    # 110 Vitest tests: dashboard logic and components
 ```

@@ -71,10 +71,14 @@ class SnapshotState:
                 "events_seen": self._events_seen,
             }
 
-    def _fold(self, event: Event) -> None:
-        if self._sim_ts is not None and event.sim_ts < self._sim_ts - RESTART_GAP:
+    def _advance_clock(self, ts: datetime) -> None:
+        if self._sim_ts is not None and ts < self._sim_ts - RESTART_GAP:
             self._reset()
-        self._sim_ts = max(self._sim_ts or event.sim_ts, event.sim_ts)
+        self._sim_ts = max(self._sim_ts or ts, ts)
+
+    def _fold(self, event: Event) -> None:
+        if not event.type.startswith("command."):
+            self._advance_clock(event.sim_ts)
         handler = getattr(self, "_on_" + event.type.replace(".", "_"), None)
         if handler is not None:
             handler(event)

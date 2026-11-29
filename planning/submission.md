@@ -77,7 +77,7 @@ The dispatcher needs three answers, live: what is going wrong, what to do about 
   - a 300 ms solving budget
 - **Online learned speeds.** An exponentially weighted average per road class and hour, fed by live rider GPS.
 - **Repeatable simulation.** Seeded, with store hours, lunch peaks and five scenarios.
-- **Tests.** 436 Python tests and 110 web tests, written test-first. A CI workflow runs them on every push.
+- **Tests.** 438 Python tests and 110 web tests, written test-first. A CI workflow runs them on every push.
 
 ## Honest results
 

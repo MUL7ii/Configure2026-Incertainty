@@ -39,10 +39,11 @@ def run_transform(
     latest: datetime | None = None
     try:
         for event in bus.consume(in_topics, group):
-            if latest is not None and event.sim_ts < latest - RESTART_GAP and rebuild:
-                log.info("simulated clock jumped back to %s; starting fresh", event.sim_ts)
-                transform, latest = rebuild(), None
-            latest = event.sim_ts if latest is None else max(latest, event.sim_ts)
+            if not event.type.startswith("command."):
+                if latest is not None and event.sim_ts < latest - RESTART_GAP and rebuild:
+                    log.info("simulated clock jumped back to %s; starting fresh", event.sim_ts)
+                    transform, latest = rebuild(), None
+                latest = event.sim_ts if latest is None else max(latest, event.sim_ts)
             bus.publish(out_topic, event)
             try:
                 derived = transform.handle(event)

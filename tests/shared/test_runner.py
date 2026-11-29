@@ -105,3 +105,13 @@ def test_a_simulator_restart_rebuilds_the_transform_state():
     states = [e.data["state"] for e in bus.published("out") if e.type == "rider.state"]
     assert states == ["seen-1", "seen-2", "seen-1"]
     assert Counter.built == 2
+
+
+def test_a_command_stamped_ahead_of_the_simulator_is_not_a_restart():
+    Counter.built = 0
+    bus = MemoryBus()
+    bus.publish("in", ev("rider.position", 10, "R1"))
+    bus.publish("in", ev("command.dispatch_mode", 7200, mode="auto"))
+    bus.publish("in", ev("rider.position", 11, "R1"))
+    run_transform(Counter(), bus, ["in"], "out", "g", rebuild=Counter)
+    assert Counter.built == 1
