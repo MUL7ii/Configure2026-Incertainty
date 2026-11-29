@@ -6,6 +6,7 @@ import {
   groupOrdersByRider,
   idleAtHub,
   suggestionBenefit,
+  noSuggestionNote,
   isOpen,
   kpiTiles,
   orderRisk,
@@ -263,5 +264,15 @@ describe('suggestionBenefit', () => {
   });
   it('still leads with time when a split also saves minutes', () => {
     expect(suggestionBenefit(makeSuggestion({ kind: 'split', saves_s: 240 }))).toBe('Saves 4 min');
+  });
+});
+
+describe('noSuggestionNote', () => {
+  it('says all is well only when nothing is at risk or overloaded', () => {
+    expect(noSuggestionNote(makeSnapshot({ orders: [] }))).toBe('Nothing to reassign. Every promise looks safe.');
+  });
+  it('does not claim promises are safe while orders are at risk', () => {
+    const snap = makeSnapshot({ orders: [makeOrder({ order_id: 'O1', slack_s: -60 })] });
+    expect(noSuggestionNote(snap)).toBe('No reassignment would help right now. The optimizer keeps checking.');
   });
 });

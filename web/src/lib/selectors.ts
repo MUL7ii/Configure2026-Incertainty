@@ -137,6 +137,13 @@ export function suggestionBenefit(s: Suggestion): string {
   return `Saves ${formatMinutes(s.saves_s)}`;
 }
 
+export function noSuggestionNote(snapshot: Snapshot): string {
+  const troubled = atRiskOrders(snapshot).length > 0 || snapshot.riders.some((r) => r.overloaded || r.stuck);
+  return troubled
+    ? 'No reassignment would help right now. The optimizer keeps checking.'
+    : 'Nothing to reassign. Every promise looks safe.';
+}
+
 export function alertsNewestFirst(alerts: Alert[]): Alert[] {
   return [...alerts].sort((a, b) => new Date(b.sim_ts).getTime() - new Date(a.sim_ts).getTime());
 }

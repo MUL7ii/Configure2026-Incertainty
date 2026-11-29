@@ -20,7 +20,7 @@ export default function Rail({ snapshot, onAccept, onDismiss, onWhy }: Props) {
 
   return (
     <aside className="rail" aria-label="Suggestions and alerts">
-      <Suggestions suggestions={snapshot.suggestions} onAccept={onAccept} onDismiss={onDismiss} onWhy={onWhy} />
+      <Suggestions snapshot={snapshot} onAccept={onAccept} onDismiss={onDismiss} onWhy={onWhy} />
       <section className="rail__tabs">
         <Tabs>
           <TabList aria-label="At-risk orders and alerts" contained fullWidth>

@@ -2,18 +2,19 @@
 
 import { useState } from 'react';
 import { Button } from '@carbon/react';
-import type { Suggestion } from '@/lib/contract';
-import { splitSuggestions, suggestionBenefit, suggestionSummary } from '@/lib/selectors';
+import type { Snapshot } from '@/lib/contract';
+import { noSuggestionNote, splitSuggestions, suggestionBenefit, suggestionSummary } from '@/lib/selectors';
 import type { WhyTarget } from './WhyPanel';
 
 interface Props {
-  suggestions: Suggestion[];
+  snapshot: Snapshot;
   onAccept: (id: string) => void;
   onDismiss: (id: string) => void;
   onWhy: (target: WhyTarget) => void;
 }
 
-export default function Suggestions({ suggestions, onAccept, onDismiss, onWhy }: Props) {
+export default function Suggestions({ snapshot, onAccept, onDismiss, onWhy }: Props) {
+  const { suggestions } = snapshot;
   const [expanded, setExpanded] = useState(false);
   const { visible, hidden } = splitSuggestions(suggestions, expanded);
 
@@ -27,7 +28,7 @@ export default function Suggestions({ suggestions, onAccept, onDismiss, onWhy }:
       </div>
 
       {suggestions.length === 0 ? (
-        <p className="rail__calm">Nothing to reassign. Every promise looks safe.</p>
+        <p className="rail__calm">{noSuggestionNote(snapshot)}</p>
       ) : (
         <ul className="suggestions__list">
           {visible.map((s) => (

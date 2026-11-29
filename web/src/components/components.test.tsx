@@ -30,7 +30,7 @@ describe('Suggestions', () => {
   const many = ['a', 'b', 'c', 'd', 'e'].map((id, i) => makeSuggestion({ suggestion_id: id, saves_s: 600 - i * 60 }));
 
   it('shows three and expands the rest', () => {
-    render(<Suggestions suggestions={many} onAccept={vi.fn()} onDismiss={vi.fn()} onWhy={vi.fn()} />);
+    render(<Suggestions snapshot={makeSnapshot({ suggestions: many })} onAccept={vi.fn()} onDismiss={vi.fn()} onWhy={vi.fn()} />);
     expect(screen.getAllByRole('button', { name: 'Accept' })).toHaveLength(3);
     fireEvent.click(screen.getByRole('button', { name: '+2 more' }));
     expect(screen.getAllByRole('button', { name: 'Accept' })).toHaveLength(5);
@@ -40,7 +40,7 @@ describe('Suggestions', () => {
     const onAccept = vi.fn();
     const onDismiss = vi.fn();
     const onWhy = vi.fn();
-    render(<Suggestions suggestions={[makeSuggestion()]} onAccept={onAccept} onDismiss={onDismiss} onWhy={onWhy} />);
+    render(<Suggestions snapshot={makeSnapshot({ suggestions: [makeSuggestion()] })} onAccept={onAccept} onDismiss={onDismiss} onWhy={onWhy} />);
     fireEvent.click(screen.getByRole('button', { name: 'Accept' }));
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     fireEvent.click(screen.getByRole('button', { name: 'Why?' }));
@@ -50,7 +50,7 @@ describe('Suggestions', () => {
   });
 
   it('is calm when there is nothing to suggest', () => {
-    render(<Suggestions suggestions={[]} onAccept={vi.fn()} onDismiss={vi.fn()} onWhy={vi.fn()} />);
+    render(<Suggestions snapshot={makeSnapshot({ suggestions: [], orders: [] })} onAccept={vi.fn()} onDismiss={vi.fn()} onWhy={vi.fn()} />);
     expect(screen.getByText(/Every promise looks safe/)).toBeTruthy();
   });
 });
