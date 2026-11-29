@@ -4,7 +4,8 @@ import { useEffect, useRef } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import type { Snapshot } from '@/lib/contract';
 import { riskLabel } from './RiskIcon';
-import { groupOrdersByRider, orderRisk, riderRows } from '@/lib/selectors';
+import { groupOrdersByRider, idleAtHub, orderRisk, riderRows } from '@/lib/selectors';
+import { markerClassName } from '@/lib/marker';
 
 interface Props {
   snapshot: Snapshot;
@@ -40,6 +41,7 @@ export default function MapView({ snapshot, selectedRiderId, onSelectRider, onSe
   const map = useRef<maplibregl.Map | null>(null);
   const riderMarkers = useRef(new Map<string, maplibregl.Marker>());
   const dropMarkers = useRef(new Map<string, maplibregl.Marker>());
+  const hubLabel = useRef<HTMLDivElement | null>(null);
   const handlers = useRef({ onSelectRider, onSelectOrder });
 
   useEffect(() => {
@@ -62,7 +64,8 @@ export default function MapView({ snapshot, selectedRiderId, onSelectRider, onSe
     hub.textContent = 'Hub';
     hub.setAttribute('role', 'img');
     hub.setAttribute('aria-label', `Hub ${snapshot.hub.name}`);
-    new maplibregl.Marker({ element: hub }).setLngLat([snapshot.hub.lon, snapshot.hub.lat]).addTo(m);
+    hubLabel.current = hub;
+    new maplibregl.Marker({ element: hub, anchor: 'bottom', offset: [0, -20] }).setLngLat([snapshot.hub.lon, snapshot.hub.lat]).addTo(m);
 
     const ro = new ResizeObserver(() => m.resize());
     ro.observe(el);
@@ -87,9 +90,18 @@ export default function MapView({ snapshot, selectedRiderId, onSelectRider, onSe
     if (!m) return;
 
     const rows = riderRows(snapshot);
+    const parked = idleAtHub(rows);
+    if (hubLabel.current) {
+      hubLabel.current.textContent = parked.size ? `Hub · ${parked.size} idle` : 'Hub';
+      hubLabel.current.setAttribute(
+        'aria-label',
+        `Hub ${snapshot.hub.name}${parked.size ? `, ${parked.size} idle riders waiting` : ''}`,
+      );
+    }
     const seenRiders = new Set<string>();
     for (const row of rows) {
       const id = row.rider.rider_id;
+      if (parked.has(id) && selectedRiderId !== id) continue;
       seenRiders.add(id);
       let marker = riderMarkers.current.get(id);
       if (!marker) {
@@ -112,7 +124,10 @@ export default function MapView({ snapshot, selectedRiderId, onSelectRider, onSe
       }
       const el = marker.getElement();
       const risk = row.status === 'idle' ? 'idle' : row.risk === 'none' ? 'ok' : row.risk;
-      el.className = `mk mk-rider mk-rider--${risk}${row.status === 'stuck' ? ' mk-rider--stuck' : ''}${selectedRiderId === id ? ' mk-rider--selected' : ''}`;
+      el.className = markerClassName(
+        el.className,
+        `mk mk-rider mk-rider--${risk}${row.status === 'stuck' ? ' mk-rider--stuck' : ''}${selectedRiderId === id ? ' mk-rider--selected' : ''}`,
+      );
       el.textContent = id;
       el.dataset.flag = row.status === 'stuck' || risk === 'late' || risk === 'tight' ? '!' : '';
       el.setAttribute(
@@ -154,7 +169,7 @@ export default function MapView({ snapshot, selectedRiderId, onSelectRider, onSe
       }
       const risk = orderRisk(o);
       const el = marker.getElement();
-      el.className = `mk mk-drop mk-drop--${risk}`;
+      el.className = markerClassName(el.className, `mk mk-drop mk-drop--${risk}`);
       el.setAttribute('aria-label', `Drop for order ${o.order_id} in ${o.locality}: ${riskLabel(risk)}`);
       el.title = `Order ${o.order_id}, ${o.locality}`;
     }

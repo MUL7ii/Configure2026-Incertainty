@@ -55,7 +55,7 @@ export default function Kpis({ snapshot }: { snapshot: Snapshot | null }) {
         definition="Share of delivered orders that arrived within their promise."
       >
         <p className="kpi__value">{t.onTime.value}</p>
-        <p className="kpi__sub">{t.onTime.comparison ?? `${snapshot.kpis.delivered} orders delivered`}</p>
+        <p className="kpi__sub">{t.onTime.comparison ?? t.onTime.detail}</p>
       </Tile>
 
       <Tile

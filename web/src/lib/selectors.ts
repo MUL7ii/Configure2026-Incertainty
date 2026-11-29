@@ -1,5 +1,5 @@
 import type { Alert, Cause, Order, Rider, Snapshot, Suggestion } from './contract';
-import { formatPercent } from './format';
+import { formatMinutes, formatPercent } from './format';
 
 export type Risk = 'ok' | 'tight' | 'late';
 export type OrderRisk = Risk | 'unknown';
@@ -85,6 +85,10 @@ export function riderRows(snapshot: Snapshot): RiderRow[] {
   );
 }
 
+export function idleAtHub(rows: RiderRow[]): Set<string> {
+  return new Set(rows.filter((r) => r.status === 'idle' && r.rider.state === 'at_hub').map((r) => r.rider.rider_id));
+}
+
 export function topCause(order: Order): Cause | null {
   let best: Cause | null = null;
   for (const c of order.causes) if (!best || c.seconds > best.seconds) best = c;
@@ -124,6 +128,11 @@ export function suggestionSummary(s: Suggestion): string {
   return `Move ${count} ${route}`;
 }
 
+export function suggestionBenefit(s: Suggestion): string {
+  if (s.kind === 'split' && s.saves_s < 60) return 'Brings the vehicle back within capacity';
+  return `Saves ${formatMinutes(s.saves_s)}`;
+}
+
 export function alertsNewestFirst(alerts: Alert[]): Alert[] {
   return [...alerts].sort((a, b) => new Date(b.sim_ts).getTime() - new Date(a.sim_ts).getTime());
 }
@@ -131,7 +140,7 @@ export function alertsNewestFirst(alerts: Alert[]): Alert[] {
 export type Tone = 'calm' | 'warning';
 
 export interface KpiTiles {
-  onTime: { value: string; comparison: string | null };
+  onTime: { value: string; comparison: string | null; detail: string };
   atRisk: { value: string; tone: Tone; detail: string };
   riders: { value: string; parts: { label: string; value: number }[]; tone: Tone };
   overloaded: { value: string; tone: Tone; detail: string };
@@ -143,7 +152,8 @@ export function kpiTiles(snapshot: Snapshot): KpiTiles {
   const atRisk = atRiskOrders(snapshot).length;
   return {
     onTime: {
-      value: formatPercent(k.on_time_pct),
+      value: k.delivered > 0 ? formatPercent(k.on_time_pct) : '–',
+      detail: k.delivered > 0 ? `${k.delivered} orders delivered` : 'No deliveries yet',
       comparison: nva
         ? `Naive dispatch ${formatPercent(nva.naive_on_time_pct)} vs auto ${formatPercent(nva.auto_on_time_pct)}`
         : null,

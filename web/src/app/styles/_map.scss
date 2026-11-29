@@ -129,7 +129,6 @@
 }
 
 .mk-rider {
-  position: relative;
   display: grid;
   place-items: center;
   inline-size: 30px;
@@ -195,25 +194,32 @@
 }
 
 .mk-drop {
-  inline-size: 12px;
-  block-size: 12px;
-  border: 2px solid var(--cds-background);
-  transform: rotate(45deg);
+  --drop-fill: var(--cds-text-secondary);
+  --drop-size: 12px;
+  display: grid;
+  place-items: center;
+  inline-size: 20px;
+  block-size: 20px;
   z-index: 1;
 
-  &--ok {
-    background: var(--cds-text-secondary);
+  &::before {
+    content: '';
+    inline-size: var(--drop-size);
+    block-size: var(--drop-size);
+    border: 2px solid var(--cds-background);
+    background: var(--drop-fill);
+    transform: rotate(45deg);
   }
+
   &--unknown {
-    background: var(--cds-icon-disabled);
+    --drop-fill: var(--cds-icon-disabled);
   }
   &--tight {
-    background: var(--clm-tight);
+    --drop-fill: var(--clm-tight);
   }
   &--late {
-    background: var(--clm-late);
-    inline-size: 16px;
-    block-size: 16px;
+    --drop-fill: var(--clm-late);
+    --drop-size: 16px;
   }
   &:focus-visible {
     outline: 2px solid var(--cds-focus);

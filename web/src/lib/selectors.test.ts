@@ -4,6 +4,8 @@ import {
   alertsNewestFirst,
   atRiskOrders,
   groupOrdersByRider,
+  idleAtHub,
+  suggestionBenefit,
   isOpen,
   kpiTiles,
   orderRisk,
@@ -204,6 +206,13 @@ describe('kpiTiles', () => {
     ]);
     expect(t.overloaded.tone).toBe('warning');
   });
+  it('shows no on-time rate before anything is delivered', () => {
+    const snap = makeSnapshot();
+    snap.kpis = { ...snap.kpis, on_time_pct: 100, delivered: 0 };
+    const t = kpiTiles(snap);
+    expect(t.onTime.value).toBe('–');
+    expect(t.onTime.detail).toBe('No deliveries yet');
+  });
   it('counts the same at-risk orders the at-risk list shows', () => {
     const snap = makeSnapshot({
       kpis: { ...makeSnapshot().kpis, at_risk: 2, open_orders: 3 },
@@ -222,5 +231,32 @@ describe('kpiTiles', () => {
     expect(t.atRisk.tone).toBe('calm');
     expect(t.overloaded.tone).toBe('calm');
     expect(t.onTime.comparison).toBeNull();
+  });
+});
+
+describe('idleAtHub', () => {
+  it('collects only riders with nothing to do who are at the hub', () => {
+    const snap = makeSnapshot({
+      riders: [
+        makeRider({ rider_id: 'R1', state: 'at_hub' }),
+        makeRider({ rider_id: 'R2', state: 'moving' }),
+        makeRider({ rider_id: 'R3', state: 'at_hub', orders: ['O1'] }),
+        makeRider({ rider_id: 'R4', state: 'at_hub', stuck: true }),
+      ],
+      orders: [makeOrder({ order_id: 'O1', rider_id: 'R3', status: 'assigned' })],
+    });
+    expect([...idleAtHub(riderRows(snap))]).toEqual(['R1']);
+  });
+});
+
+describe('suggestionBenefit', () => {
+  it('leads with the time saved', () => {
+    expect(suggestionBenefit(makeSuggestion({ kind: 'reassign', saves_s: 300 }))).toBe('Saves 5 min');
+  });
+  it('explains a split that saves no time by the capacity it restores', () => {
+    expect(suggestionBenefit(makeSuggestion({ kind: 'split', saves_s: 0 }))).toBe('Brings the vehicle back within capacity');
+  });
+  it('still leads with time when a split also saves minutes', () => {
+    expect(suggestionBenefit(makeSuggestion({ kind: 'split', saves_s: 240 }))).toBe('Saves 4 min');
   });
 });
