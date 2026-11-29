@@ -21,6 +21,7 @@ from clm_shared.policy import (
     NOT_HOME_EXTRA_S,
     OVERLOAD_WAIT_S,
     PACK_S,
+    RECOVER_BAND_S,
     SERVICE_S,
     STUCK_HOLD_S,
 )
@@ -269,7 +270,8 @@ class EtaEngine:
         total_s = totals.final + SERVICE_S * index + stuck + overload + not_home
         eta = now + timedelta(seconds=round(total_s))
         slack = round((order.promise - eta).total_seconds())
-        at_risk = slack < AT_RISK_MARGIN_S
+        margin = AT_RISK_MARGIN_S + (RECOVER_BAND_S if order.at_risk else 0.0)
+        at_risk = slack < margin
         cause_list = [{"cause": name, "seconds": sec} for name, sec in ranked]
         out: list[Event] = []
         edge_data = {"slack_s": slack}

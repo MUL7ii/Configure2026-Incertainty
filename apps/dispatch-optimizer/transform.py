@@ -354,9 +354,10 @@ class DispatchOptimizer:
         saves = late_before - late_after
         if self._problems_remain():
             self._trigger_at = now + timedelta(seconds=RETRY_S - DEBOUNCE_S)
-        if saves < MIN_SAVING_S:
-            return []
         moved = [o for o in problem.orders if after[o.id].rider != o.rider]
+        relieves = saves >= 0 and any(self._riders[o.rider].overloaded for o in moved)
+        if saves < MIN_SAVING_S and not relieves:
+            return []
         if not moved or any(o.id in s.orders for s in self._open.values() for o in moved):
             return []
         return [self._suggestion(event, problem, before, after, moved, late_before, late_after)]

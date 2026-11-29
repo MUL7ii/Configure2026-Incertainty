@@ -3,8 +3,7 @@
 import { useState } from 'react';
 import { Button } from '@carbon/react';
 import type { Suggestion } from '@/lib/contract';
-import { formatMinutes } from '@/lib/format';
-import { splitSuggestions, suggestionSummary } from '@/lib/selectors';
+import { splitSuggestions, suggestionBenefit, suggestionSummary } from '@/lib/selectors';
 import type { WhyTarget } from './WhyPanel';
 
 interface Props {
@@ -35,8 +34,8 @@ export default function Suggestions({ suggestions, onAccept, onDismiss, onWhy }:
             <li key={s.suggestion_id} className="suggestion">
               <p className="suggestion__summary">{suggestionSummary(s)}</p>
               <p className="suggestion__saves">
-                Saves <strong>{formatMinutes(s.saves_s)}</strong>
-                {s.moves.length > 1 ? ` across ${s.moves.length} orders` : ''}
+                <strong>{suggestionBenefit(s)}</strong>
+                {s.moves.length > 1 && s.saves_s >= 60 ? ` across ${s.moves.length} orders` : ''}
               </p>
               <div className="suggestion__actions">
                 <Button size="sm" kind="primary" onClick={() => onAccept(s.suggestion_id)}>

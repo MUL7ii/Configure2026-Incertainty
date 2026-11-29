@@ -12,9 +12,9 @@ CAUSE_WORDS = {
     "traffic": "traffic",
     "stuck": "rider stuck",
     "overload": "overload",
-    "backlog": "backlog at the Hub",
+    "backlog": "backlog at the hub",
     "rain": "rain",
-    "not_home": "Customer not home",
+    "not_home": "customer not home",
 }
 
 
@@ -67,7 +67,7 @@ class AlertRouter:
             case "rider.stuck":
                 since = datetime.fromisoformat(data["since_ts"])
                 mins = _minutes((event.sim_ts - since).total_seconds())
-                text = f"Rider {rider} has not moved for {mins} min, away from the Hub and any Drop"
+                text = f"Rider {rider} has not moved for {mins} min, away from the hub and any drop"
                 return _Draft("critical", "STUCK", rider, text, {"rider_id": rider}, rider_id=rider)
             case "order.at_risk":
                 return _Draft(
@@ -85,7 +85,7 @@ class AlertRouter:
                     "critical", "OVERLOAD", rider, text, {"rider_id": rider}, rider_id=rider
                 )
             case "order.attempt_failed":
-                text = f"Order {order}: Customer not home at the Drop (Rider {rider})"
+                text = f"Order {order}: customer not home at the drop (rider {rider})"
                 refs = {"order_id": order, "rider_id": rider}
                 return _Draft("info", "NOT_HOME", order, text, refs, rider_id=rider, order_id=order)
             case "dispatch.suggestion":
@@ -95,7 +95,7 @@ class AlertRouter:
                 refs = {"rider_id": rider}
                 return _Draft("info", "RECOVERED", f"rider:{rider}", text, refs, rider_id=rider)
             case "order.recovered":
-                text = f"Order {order} is back within its Promise"
+                text = f"Order {order} is back within its promise"
                 refs = {"order_id": order, "rider_id": rider}
                 return _Draft(
                     "info",
@@ -112,9 +112,9 @@ class AlertRouter:
     def _at_risk_text(order: str, data: dict) -> str:
         slack = data["slack_s"]
         if slack < 0:
-            text = f"Order {order} will miss its Promise by {_minutes(-slack)} min"
+            text = f"Order {order} will miss its promise by {_minutes(-slack)} min"
         else:
-            text = f"Order {order} is within 2 min of its Promise"
+            text = f"Order {order} is within 2 min of its promise"
         causes = data.get("causes") or []
         if causes:
             text += f", mainly {CAUSE_WORDS.get(causes[0]['cause'], causes[0]['cause'])}"
@@ -129,7 +129,7 @@ class AlertRouter:
             parts.append(f"{_num(data['l_over'])} L")
         if parts:
             return "by " + " and ".join(parts)
-        return ": Bulk Order on a Vehicle that cannot carry it"
+        return ": bulk order on a vehicle that cannot carry it"
 
     @staticmethod
     def _suggestion(data: dict) -> _Draft:
@@ -147,5 +147,8 @@ class AlertRouter:
         else:
             body = f"{verb} {len(moves)} Orders between Riders"
         refs = {"suggestion_id": data["suggestion_id"], "order_ids": [m["order_id"] for m in moves]}
-        text = f"Suggestion: {body}, saves {saves} min"
+        if data["kind"] == "split" and data["saves_s"] < 60:
+            text = f"Suggestion: {body}, brings the vehicle back within capacity"
+        else:
+            text = f"Suggestion: {body}, saves {saves} min"
         return _Draft("info", "SUGGESTION", data["suggestion_id"], text, refs)

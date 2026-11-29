@@ -619,7 +619,7 @@ export function createMockEngine(options: MockOptions = {}): MockEngine {
         r.state = 'at_drop';
         scenarios.set('not_home', now + (duration ?? 0));
         const o = queueOf(r.id)[0];
-        pushAlert('info', 'NOT_HOME', `Customer not home for order ${o.id}; Rider ${r.id} is waiting`, { rider_id: r.id, order_id: o.id });
+        pushAlert('info', 'NOT_HOME', `Customer not home for order ${o.id}; rider ${r.id} is waiting`, { rider_id: r.id, order_id: o.id });
         return;
       }
       default: {

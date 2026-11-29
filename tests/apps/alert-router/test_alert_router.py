@@ -18,7 +18,7 @@ def test_stuck_is_critical_with_duration_and_refs(router):
     assert alert.data["severity"] == "critical"
     assert alert.data["code"] == "STUCK"
     assert (
-        alert.data["message"] == "Rider R7 has not moved for 3 min, away from the Hub and any Drop"
+        alert.data["message"] == "Rider R7 has not moved for 3 min, away from the hub and any drop"
     )
     assert alert.data["refs"] == {"rider_id": "R7"}
     assert alert.rider_id == "R7"
@@ -31,7 +31,7 @@ def test_at_risk_message_names_top_cause_and_lateness(router):
     event = ev("order.at_risk", 50, "R2", "O12", slack_s=-240, causes=causes)
     alert = alert_of(router.handle(event))
     assert (alert.data["severity"], alert.data["code"]) == ("critical", "AT_RISK")
-    assert alert.data["message"] == "Order O12 will miss its Promise by 4 min, mainly rider stuck"
+    assert alert.data["message"] == "Order O12 will miss its promise by 4 min, mainly rider stuck"
     assert alert.data["refs"] == {"order_id": "O12", "rider_id": "R2"}
 
 
@@ -40,13 +40,13 @@ def test_at_risk_with_positive_slack_says_tight(router):
         "order.at_risk", 50, "R2", "O12", slack_s=60, causes=[{"cause": "rain", "seconds": 40}]
     )
     msg = alert_of(router.handle(event)).data["message"]
-    assert msg == "Order O12 is within 2 min of its Promise, mainly rain"
+    assert msg == "Order O12 is within 2 min of its promise, mainly rain"
 
 
 def test_at_risk_without_causes_still_reads_well(router):
     event = ev("order.at_risk", 50, "R2", "O12", slack_s=-60, causes=[])
     assert (
-        alert_of(router.handle(event)).data["message"] == "Order O12 will miss its Promise by 1 min"
+        alert_of(router.handle(event)).data["message"] == "Order O12 will miss its promise by 1 min"
     )
 
 
@@ -55,7 +55,7 @@ def test_at_risk_without_causes_still_reads_well(router):
     [
         ({"kg_over": 3.5, "l_over": 0, "orders": ["O1", "O2"]}, "by 3.5 kg"),
         ({"kg_over": 0, "l_over": 5, "orders": ["O1"]}, "by 5 L"),
-        ({"kg_over": 0, "l_over": 0, "orders": ["B1"]}, "Bulk Order"),
+        ({"kg_over": 0, "l_over": 0, "orders": ["B1"]}, "bulk order"),
     ],
 )
 def test_overload_message(router, data, text):
@@ -69,7 +69,7 @@ def test_not_home_is_info(router):
     event = ev("order.attempt_failed", 5, "R2", "O5", reason="customer_not_home")
     alert = alert_of(router.handle(event))
     assert (alert.data["severity"], alert.data["code"]) == ("info", "NOT_HOME")
-    assert alert.data["message"] == "Order O5: Customer not home at the Drop (Rider R2)"
+    assert alert.data["message"] == "Order O5: customer not home at the drop (rider R2)"
 
 
 def test_suggestion_is_info_and_describes_moves(router):
@@ -109,7 +109,7 @@ def test_recovered_alerts_are_info(router):
     assert (rider.data["severity"], rider.data["code"]) == ("info", "RECOVERED")
     assert rider.data["message"] == "Rider R7 is moving again after 7 min"
     order = alert_of(router.handle(ev("order.recovered", 6, "R7", "O1", slack_s=300)))
-    assert order.data["message"] == "Order O1 is back within its Promise"
+    assert order.data["message"] == "Order O1 is back within its promise"
     assert order.data["refs"] == {"order_id": "O1", "rider_id": "R7"}
 
 
@@ -136,3 +136,14 @@ def test_alert_ids_are_unique_and_stable_in_order(router):
 
 def test_ignores_unrelated_events(router):
     assert router.handle(ev("rider.position", 1, "R1", lat=1, lon=1)) == []
+
+
+def test_split_that_saves_no_time_says_it_restores_capacity(router):
+    data = {
+        "suggestion_id": "S9",
+        "kind": "split",
+        "moves": [{"order_id": "O2", "from": "R1", "to": "R2", "saves_s": 0}],
+        "saves_s": 0,
+    }
+    alert = alert_of(router.handle(ev("dispatch.suggestion", 5, **data)))
+    assert alert.data["message"].endswith("brings the vehicle back within capacity")

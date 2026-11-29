@@ -137,6 +137,18 @@ def test_overloaded_rider_gets_split_suggestion(opt, road_net):
     assert [e.data["kind"] for e in out] == ["split"]
 
 
+def test_overload_gets_split_even_when_every_promise_is_safe(opt, road_net):
+    events = [register("R1"), register("R2")]
+    events += [place("O1", TEYNAMPET, 3000, kg=8), place("O2", WEST_MAMBALAM, 3000, kg=7)]
+    events += [assign("O1", "R1"), assign("O2", "R1"), *positions([10], ["R1", "R2"])]
+    feed(opt, events)
+    opt.handle(ev("rider.overloaded", 12, "R1", kg_over=3, l_over=0, orders=["O1", "O2"]))
+    out = kinds(feed(opt, positions([23], ["R1", "R2"])), "dispatch.suggestion")
+    assert [e.data["kind"] for e in out] == ["split"]
+    assert {m["from"] for m in out[0].data["moves"]} == {"R1"}
+    assert out[0].data["explain"]["late_after_s"] <= out[0].data["explain"]["late_before_s"]
+
+
 def test_bulk_order_on_a_bike_is_moved_to_a_cargo_rider(opt, road_net):
     promise = 40 + travel_to(road_net, TEYNAMPET) + 100
     events = [register("R1"), register("R14", "cargo_3w", 300, 800)]

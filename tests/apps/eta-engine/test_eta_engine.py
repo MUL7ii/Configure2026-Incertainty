@@ -297,3 +297,12 @@ def test_jam_without_params_uses_the_simulator_factor(fresh):
 def test_jam_factor_param_overrides_the_default(fresh):
     assert _jam_eta(fresh, {"jam_factor": 0.2}) == _jam_eta(fresh, {"factor": 0.2})
     assert _jam_eta(fresh, {"factor": 0.2}) > _jam_eta(fresh, {"factor": 0.35})
+
+
+def test_recovery_needs_clear_slack_so_alerts_do_not_flap(engine, road_net):
+    travel = secs(road_net, hub(), drop_of(TEYNAMPET))
+    run(engine, carried(promise_s=10 + travel + 140) + [pos(10)])
+    engine.handle(ev("rider.stuck", 12, "R1", since_ts=at(0).isoformat(), lat=HUB.lat, lon=HUB.lon))
+    out = engine.handle(ev("rider.recovered", 20, "R1", stuck_for_s=20))
+    assert [e for e in out if e.type == "order.recovered"] == []
+    assert etas(out) == [] or etas(out)[-1].data["at_risk"] is True

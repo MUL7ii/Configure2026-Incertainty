@@ -4,7 +4,7 @@ import { Button, ComposedModal, ModalBody, ModalHeader } from '@carbon/react';
 import { Checkmark, Subtract } from '@carbon/icons-react';
 import type { Order, Rider, Snapshot, Suggestion } from '@/lib/contract';
 import { alternativesNote, causeLabel, constraintLabel, formatClock, formatMinutes, formatSlack, vehicleLabel } from '@/lib/format';
-import { orderRisk, suggestionSummary } from '@/lib/selectors';
+import { orderRisk, suggestionBenefit, suggestionSummary } from '@/lib/selectors';
 import { RiskIcon, riskLabel } from './RiskIcon';
 
 export type WhyTarget =
@@ -105,7 +105,7 @@ function OrderWhy({ order, snapshot, onWhy }: { order: Order; snapshot: Snapshot
             {related.map((s) => (
               <li key={s.suggestion_id}>
                 <button type="button" className="cds--link why-link" onClick={() => onWhy({ kind: 'suggestion', id: s.suggestion_id })}>
-                  {suggestionSummary(s)}, saves {formatMinutes(s.saves_s)}
+                  {suggestionSummary(s)}: {suggestionBenefit(s).toLowerCase()}
                 </button>
               </li>
             ))}
@@ -132,11 +132,17 @@ function SuggestionWhy({
       <p className="why__lead">{suggestionSummary(suggestion)}</p>
       {suggestion.reason && <p className="why__note">{suggestion.reason}</p>}
 
-      <h3 className="why__h">Time saved per order</h3>
-      <MinuteBars items={suggestion.moves.map((m) => ({ label: `Order ${m.order_id}, ${m.from} to ${m.to}`, seconds: m.saves_s }))} prefix="" />
-      <p className="why__total">
-        Total saved <strong>{formatMinutes(suggestion.saves_s)}</strong>
-      </p>
+      {suggestion.saves_s >= 60 ? (
+        <>
+          <h3 className="why__h">Time saved per order</h3>
+          <MinuteBars items={suggestion.moves.map((m) => ({ label: `Order ${m.order_id}, ${m.from} to ${m.to}`, seconds: m.saves_s }))} prefix="" />
+          <p className="why__total">
+            Total saved <strong>{formatMinutes(suggestion.saves_s)}</strong>
+          </p>
+        </>
+      ) : (
+        <p className="why__note">{suggestionBenefit(suggestion)}.{suggestion.explain.late_after_s === 0 ? ' Every promise stays safe.' : ''}</p>
+      )}
 
       <h3 className="why__h">Lateness before and after</h3>
       <ul className="before-after">
@@ -252,7 +258,7 @@ function RiderWhy({ rider, snapshot, onWhy }: { rider: Rider; snapshot: Snapshot
             {related.map((s) => (
               <li key={s.suggestion_id}>
                 <button type="button" className="cds--link why-link" onClick={() => onWhy({ kind: 'suggestion', id: s.suggestion_id })}>
-                  {suggestionSummary(s)}, saves {formatMinutes(s.saves_s)}
+                  {suggestionSummary(s)}: {suggestionBenefit(s).toLowerCase()}
                 </button>
               </li>
             ))}
