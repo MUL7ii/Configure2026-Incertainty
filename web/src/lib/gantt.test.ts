@@ -34,6 +34,13 @@ describe('buildTicks', () => {
 });
 
 describe('layoutLane', () => {
+  it('counts orders that have no arrival estimate yet', () => {
+    const orders = [makeOrder({ order_id: 'O1', eta_ts: null, slack_s: null }), makeOrder({ order_id: 'O2', eta_ts: iso(600) })];
+    const { bars, pending } = layoutLane(orders, NOW);
+    expect(bars.map((b) => b.orderId)).toEqual(['O2']);
+    expect(pending).toBe(1);
+  });
+
   it('lays orders end to end from now to each arrival', () => {
     const orders = [
       makeOrder({ order_id: 'O1', eta_ts: iso(600), promise_ts: iso(1200), slack_s: 600 }),

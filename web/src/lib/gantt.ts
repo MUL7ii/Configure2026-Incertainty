@@ -49,6 +49,7 @@ export interface LaneBar {
 export interface LaneLayout {
   bars: LaneBar[];
   beyond: number;
+  pending: number;
 }
 
 /**
@@ -60,10 +61,14 @@ export function layoutLane(orders: Order[], nowTs: string): LaneLayout {
   const now = new Date(nowTs).getTime();
   const bars: LaneBar[] = [];
   let beyond = 0;
+  let pending = 0;
   let cursorS = 0;
 
   for (const order of orders) {
-    if (!order.eta_ts) continue;
+    if (!order.eta_ts) {
+      pending += 1;
+      continue;
+    }
     const etaS = (new Date(order.eta_ts).getTime() - now) / 1000;
     const startS = Math.min(Math.max(cursorS, 0), Math.max(etaS, 0));
     cursorS = Math.max(cursorS, etaS);
@@ -86,5 +91,5 @@ export function layoutLane(orders: Order[], nowTs: string): LaneLayout {
       promiseOutside: promiseS < 0 ? 'before' : promiseS > WINDOW_S ? 'after' : null,
     });
   }
-  return { bars, beyond };
+  return { bars, beyond, pending };
 }

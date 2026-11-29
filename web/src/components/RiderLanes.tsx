@@ -64,7 +64,7 @@ function Bar({ bar, onWhy }: { bar: LaneBar; onWhy: Props['onWhy'] }) {
 
 function Lane({ row, nowTs, onWhy }: { row: RiderRow; nowTs: string; onWhy: Props['onWhy'] }) {
   const { rider, status } = row;
-  const { bars, beyond } = layoutLane(row.orders, nowTs);
+  const { bars, beyond, pending } = layoutLane(row.orders, nowTs);
   const summary = `${rider.rider_id}, ${status}${rider.overloaded ? ', overloaded' : ''}, ${row.orders.length} open ${row.orders.length === 1 ? 'order' : 'orders'}`;
 
   return (
@@ -109,6 +109,11 @@ function Lane({ row, nowTs, onWhy }: { row: RiderRow; nowTs: string; onWhy: Prop
         {beyond > 0 && (
           <span className="lane__beyond" title={`${beyond} more orders arrive after the next 40 minutes`}>
             +{beyond} later
+          </span>
+        )}
+        {pending > 0 && bars.length > 0 && (
+          <span className="lane__beyond" title="Orders still waiting for an arrival estimate">
+            +{pending} not yet estimated
           </span>
         )}
       </div>
