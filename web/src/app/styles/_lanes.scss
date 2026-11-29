@@ -184,7 +184,8 @@
     padding-right: 2px;
     z-index: 1;
 
-    .cds--popover-container {
+    .cds--popover-container,
+    .cds--tooltip-trigger__wrapper {
       display: block;
       inline-size: 100%;
       block-size: 100%;

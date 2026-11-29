@@ -71,7 +71,7 @@ export default function MapPanel({ snapshot, selectedRiderId, onSelectRider, onW
               <h3 className="map__detail-title">Rider {selected.rider.rider_id}</h3>
               <p className="map__detail-sub">
                 {vehicleLabel(selected.rider.vehicle)}
-                {selected.status === 'stuck' ? ', stuck' : selected.status === 'idle' ? ', idle' : `, ${Math.round(selected.rider.speed_kmh)} km/h`}
+                {selected.status === 'stuck' ? ', stuck' : selected.status === 'idle' ? ', idle' : selected.status === 'returning' ? ', returning to the hub' : `, ${Math.round(selected.rider.speed_kmh)} km/h`}
               </p>
             </div>
             <IconButton label="Close rider details" kind="ghost" size="sm" onClick={() => onSelectRider(null)}>

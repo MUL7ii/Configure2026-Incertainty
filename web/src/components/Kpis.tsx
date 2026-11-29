@@ -71,7 +71,7 @@ export default function Kpis({ snapshot }: { snapshot: Snapshot | null }) {
 
       <Tile
         title="Riders"
-        definition="Riders on shift. Active are carrying orders, idle are waiting at the hub, stuck have stopped moving."
+        definition="Riders on shift. Active are carrying orders, idle have none (waiting at the hub or riding back to it), stuck have stopped moving."
       >
         <p className="kpi__value">{t.riders.value}</p>
         <p className="kpi__sub kpi__parts">

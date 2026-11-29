@@ -75,7 +75,11 @@ describe('riderStatus', () => {
     expect(riderStatus(makeRider({ stuck: true }), 2)).toBe('stuck');
   });
   it('idle when nothing is carried', () => {
-    expect(riderStatus(makeRider(), 0)).toBe('idle');
+    expect(riderStatus(makeRider({ state: 'at_hub' }), 0)).toBe('idle');
+  });
+  it('returning when riding back empty', () => {
+    expect(riderStatus(makeRider({ state: 'moving' }), 0)).toBe('returning');
+    expect(riderStatus(makeRider({ state: 'at_drop' }), 0)).toBe('returning');
   });
   it('active when carrying orders', () => {
     expect(riderStatus(makeRider(), 1)).toBe('active');
@@ -87,7 +91,7 @@ describe('riderRows', () => {
     const snap = makeSnapshot({
       riders: [
         makeRider({ rider_id: 'R10' }),
-        makeRider({ rider_id: 'R2' }),
+        makeRider({ rider_id: 'R2', state: 'at_hub' }),
         makeRider({ rider_id: 'R3', overloaded: true }),
         makeRider({ rider_id: 'R4', stuck: true }),
         makeRider({ rider_id: 'R5' }),

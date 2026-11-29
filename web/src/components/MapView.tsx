@@ -123,7 +123,7 @@ export default function MapView({ snapshot, selectedRiderId, onSelectRider, onSe
         riderMarkers.current.set(id, marker);
       }
       const el = marker.getElement();
-      const risk = row.status === 'idle' ? 'idle' : row.risk === 'none' ? 'ok' : row.risk;
+      const risk = row.status === 'idle' || row.status === 'returning' ? 'idle' : row.risk === 'none' ? 'ok' : row.risk;
       el.className = markerClassName(
         el.className,
         `mk mk-rider mk-rider--${risk}${row.status === 'stuck' ? ' mk-rider--stuck' : ''}${selectedRiderId === id ? ' mk-rider--selected' : ''}`,

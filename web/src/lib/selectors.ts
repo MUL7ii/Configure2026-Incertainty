@@ -4,7 +4,7 @@ import { formatMinutes, formatPercent } from './format';
 export type Risk = 'ok' | 'tight' | 'late';
 export type OrderRisk = Risk | 'unknown';
 export type RiderRisk = Risk | 'none';
-export type RiderStatus = 'stuck' | 'idle' | 'active';
+export type RiderStatus = 'stuck' | 'idle' | 'returning' | 'active';
 
 export const TIGHT_SLACK_S = 180;
 export const MAX_VISIBLE_SUGGESTIONS = 3;
@@ -54,7 +54,8 @@ export function groupOrdersByRider(snapshot: Snapshot): { byRider: Map<string, O
 
 export function riderStatus(rider: Rider, openOrderCount: number): RiderStatus {
   if (rider.stuck) return 'stuck';
-  return openOrderCount === 0 ? 'idle' : 'active';
+  if (openOrderCount > 0) return 'active';
+  return rider.state === 'at_hub' || rider.state === 'idle' ? 'idle' : 'returning';
 }
 
 export interface RiderRow {

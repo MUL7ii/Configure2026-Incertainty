@@ -91,9 +91,9 @@ function Lane({ row, nowTs, onWhy }: { row: RiderRow; nowTs: string; onWhy: Prop
               title="Why is this rider overloaded?"
             />
           )}
-          {status === 'idle' && (
+          {(status === 'idle' || status === 'returning') && (
             <Tag type="outline" size="sm">
-              Idle
+              {status === 'idle' ? 'Idle' : 'Returning'}
             </Tag>
           )}
         </div>
@@ -101,7 +101,11 @@ function Lane({ row, nowTs, onWhy }: { row: RiderRow; nowTs: string; onWhy: Prop
       </div>
       <div className="lane__track">
         {bars.length === 0 && (
-          <span className="lane__empty">{status === 'idle' ? 'Waiting at the hub for the next order' : 'No arrival estimate yet'}</span>
+          <span className="lane__empty">{status === 'idle'
+              ? 'Waiting at the hub for the next order'
+              : status === 'returning'
+                ? 'Riding back to the hub'
+                : 'No arrival estimate yet'}</span>
         )}
         {bars.map((bar) => (
           <Bar key={bar.orderId} bar={bar} onWhy={onWhy} />
