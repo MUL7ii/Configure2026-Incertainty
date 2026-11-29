@@ -276,6 +276,7 @@ class DispatchOptimizer:
                     r.vehicle,
                     hold,
                     r.stuck_since is not None,
+                    closed=not auto and r.overloaded,
                     reserved=auto and r.vehicle.cap_kg >= BULK_CAPACITY_KG,
                 )
             )

@@ -428,3 +428,16 @@ def test_auto_mode_never_commits_more_than_a_rider_can_carry_in_one_trip(make):
     feed(opt, [place("O1", TEYNAMPET, 3000, kg=8, t=10), place("O2", NANDANAM, 3000, kg=8, t=10)])
     out = kinds(feed(opt, [pos(12, "R1"), pos(26, "R1")]), "dispatch.assignment")
     assert [e.data["order_id"] for e in out] == ["O1"]
+
+
+def test_overloaded_rider_takes_no_new_orders_in_suggestions(opt):
+    events = [register("R1"), register("R2")]
+    events += [place("O1", TEYNAMPET, 3000, kg=8), place("O2", WEST_MAMBALAM, 3000, kg=7)]
+    events += [assign("O1", "R1"), assign("O2", "R1"), *positions([10], ["R1", "R2"])]
+    feed(opt, events)
+    opt.handle(ev("rider.overloaded", 12, "R1", kg_over=3, l_over=0, orders=["O1", "O2"]))
+    problem = opt._problem(at(20), auto=False)
+    r1 = problem.rider("R1")
+    assert r1.closed
+    o1 = next(o for o in problem.orders if o.id == "O1")
+    assert "R1" in {r.id for r in problem.allowed(o1)}

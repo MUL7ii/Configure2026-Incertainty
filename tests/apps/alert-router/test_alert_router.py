@@ -100,7 +100,7 @@ def test_multi_move_suggestion_summarises(router):
         "dispatch.suggestion", 5, suggestion_id="S2", kind="rescue", moves=moves, saves_s=300
     )
     assert alert_of(router.handle(event)).data["message"] == (
-        "Suggestion: rescue 2 Orders from Rider R2 to Rider R7, saves 5 min"
+        "Suggestion: rescue 2 orders from Rider R2 to Rider R7, saves 5 min"
     )
 
 

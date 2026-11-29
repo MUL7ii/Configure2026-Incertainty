@@ -158,6 +158,7 @@ describe('suggestions', () => {
       ],
     });
     expect(suggestionSummary(spread)).toBe('Move 2 orders between riders');
+    expect(suggestionSummary({ ...spread, kind: 'rescue' })).toBe('Rescue 2 orders from R1 and R3');
   });
 });
 

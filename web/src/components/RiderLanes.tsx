@@ -65,7 +65,7 @@ function Bar({ bar, onWhy }: { bar: LaneBar; onWhy: Props['onWhy'] }) {
 function Lane({ row, nowTs, onWhy }: { row: RiderRow; nowTs: string; onWhy: Props['onWhy'] }) {
   const { rider, status } = row;
   const { bars, beyond } = layoutLane(row.orders, nowTs);
-  const summary = `${rider.rider_id}, ${status}${rider.overloaded ? ', overloaded' : ''}, ${row.orders.length} open orders`;
+  const summary = `${rider.rider_id}, ${status}${rider.overloaded ? ', overloaded' : ''}, ${row.orders.length} open ${row.orders.length === 1 ? 'order' : 'orders'}`;
 
   return (
     <li className={`lane${status === 'stuck' ? ' lane--stuck' : ''}`} aria-label={summary}>

@@ -1,4 +1,5 @@
-import type { Command, ScenarioName } from './contract';
+import type { Command, ScenarioName, Snapshot } from './contract';
+import { riderRows } from './selectors';
 
 export const DEFAULT_PUNCTURE_RIDER = 'R7';
 
@@ -25,4 +26,9 @@ export function scenarioCommand(name: ScenarioName, riderId: string = DEFAULT_PU
 
 export function endScenarioCommand(name: ScenarioName): ScenarioCommand {
   return { type: 'command.scenario', data: { name, params: { end: true } } };
+}
+
+export function punctureCandidate(snapshot: Snapshot | null): string {
+  const row = snapshot && riderRows(snapshot).find((r) => r.status === 'active' && r.rider.state !== 'at_hub');
+  return row ? row.rider.rider_id : DEFAULT_PUNCTURE_RIDER;
 }

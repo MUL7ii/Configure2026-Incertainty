@@ -121,7 +121,10 @@ export function suggestionSummary(s: Suggestion): string {
   if (!first) return 'Reassign orders';
   const single = froms.size === 1 && tos.size === 1;
   const count = moves.length === 1 ? `order ${first.order_id}` : `${moves.length} orders`;
-  if (!single) return `Move ${moves.length} orders between riders`;
+  if (!single) {
+    if (kind === 'rescue') return `Rescue ${moves.length} orders from ${[...froms].join(' and ')}`;
+    return `Move ${moves.length} orders between riders`;
+  }
   const route = `from ${first.from} to ${first.to}`;
   if (kind === 'rescue') return `Rescue ${count} ${route}`;
   if (kind === 'split') return `Split off ${count} ${route}`;

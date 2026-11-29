@@ -4,7 +4,7 @@ import { useId, useState } from 'react';
 import { Button, DismissibleTag, Select, SelectItem } from '@carbon/react';
 import { ChevronDown, ChevronUp } from '@carbon/icons-react';
 import type { Command, Snapshot } from '@/lib/contract';
-import { DEFAULT_PUNCTURE_RIDER, SCENARIOS, endScenarioCommand, scenarioCommand, scenarioLabel } from '@/lib/scenarios';
+import { DEFAULT_PUNCTURE_RIDER, SCENARIOS, endScenarioCommand, punctureCandidate, scenarioCommand, scenarioLabel } from '@/lib/scenarios';
 
 interface Props {
   snapshot: Snapshot | null;
@@ -13,11 +13,12 @@ interface Props {
 
 export default function ScenarioBar({ snapshot, onCommand }: Props) {
   const [open, setOpen] = useState(false);
-  const [rider, setRider] = useState(DEFAULT_PUNCTURE_RIDER);
+  const [picked, setPicked] = useState<string | null>(null);
   const panelId = useId();
   const active = snapshot?.scenarios_active ?? [];
   const riders = snapshot?.riders ?? [];
   const disabled = !snapshot;
+  const rider = picked ?? punctureCandidate(snapshot);
 
   return (
     <section className="scenarios" aria-label="Scenarios">
@@ -70,7 +71,7 @@ export default function ScenarioBar({ snapshot, onCommand }: Props) {
                 hideLabel
                 labelText="Rider who gets the puncture"
                 value={rider}
-                onChange={(e) => setRider(e.target.value)}
+                onChange={(e) => setPicked(e.target.value)}
                 disabled={disabled}
               >
                 {(riders.length ? riders.map((r) => r.rider_id) : [DEFAULT_PUNCTURE_RIDER]).map((id) => (

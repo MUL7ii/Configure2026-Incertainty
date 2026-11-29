@@ -142,10 +142,10 @@ class AlertRouter:
             body = f"{verb} Order {m['order_id']} from Rider {m['from']} to Rider {m['to']}"
         elif len(senders) == 1 and len(receivers) == 1:
             body = (
-                f"{verb} {len(moves)} Orders from Rider {senders.pop()} to Rider {receivers.pop()}"
+                f"{verb} {len(moves)} orders from Rider {senders.pop()} to Rider {receivers.pop()}"
             )
         else:
-            body = f"{verb} {len(moves)} Orders between Riders"
+            body = f"{verb} {len(moves)} orders between riders"
         refs = {"suggestion_id": data["suggestion_id"], "order_ids": [m["order_id"] for m in moves]}
         if data["kind"] == "split" and data["saves_s"] < 60:
             text = f"Suggestion: {body}, brings the vehicle back within capacity"
