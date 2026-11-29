@@ -9,7 +9,7 @@ from clm_shared.geo import haversine_m
 
 STATIONARY_M = 25.0
 STUCK_AFTER_S = 180.0
-EXEMPT_STATES = frozenset({"at_hub", "at_drop"})
+STUCK_AT_DROP_S = 360.0
 
 
 @dataclass
@@ -23,11 +23,11 @@ class _Track:
 class StuckDetector:
     def __init__(self) -> None:
         self._tracks: dict[str, _Track] = {}
-        self._exempt: dict[str, bool] = {}
+        self._state: dict[str, str] = {}
 
     def handle(self, event: Event) -> list[Event]:
         if event.type == "rider.state":
-            self._exempt[event.rider_id] = event.data["state"] in EXEMPT_STATES
+            self._state[event.rider_id] = event.data["state"]
         elif event.type == "rider.position":
             return self._on_position(event)
         return []
@@ -53,10 +53,12 @@ class StuckDetector:
                 )
             self._tracks[rider_id] = _Track(lat, lon, event.sim_ts)
             return out
-        if self._exempt.get(rider_id):
+        state = self._state.get(rider_id)
+        if state == "at_hub":
             track.since = event.sim_ts
             return []
-        if not track.stuck and (event.sim_ts - track.since).total_seconds() >= STUCK_AFTER_S:
+        limit = STUCK_AT_DROP_S if state == "at_drop" else STUCK_AFTER_S
+        if not track.stuck and (event.sim_ts - track.since).total_seconds() >= limit:
             track.stuck = True
             data = {
                 "since_ts": track.since.astimezone(IST).isoformat(),

@@ -13,7 +13,7 @@ Ten-minute delivery hubs run on thin margins and tight promises. A dispatcher wa
 ## Solution
 
 - **Live picture**: every rider on the real T. Nagar road network, every order against its promise, on a Gantt-style lane per rider and a map.
-- **Early warning**: the pipeline derives stuck riders (3+ minutes stationary away from the hub or a drop), overloads (kg and litres against the vehicle), and at-risk orders. At-risk orders use ETAs from road speeds learned online from the GPS stream itself.
+- **Early warning**: the pipeline derives stuck riders (3+ minutes stationary on the road, or 6+ minutes at a drop), overloads (kg and litres against the vehicle), and at-risk orders. At-risk orders use ETAs from road speeds learned online from the GPS stream itself.
 - **Decisions, not noise**: at most three suggestions at a time (reassign, split, rescue), each with the minutes it saves.
 - **Explainable**: every suggestion shows lateness before and after, the constraints it checked (capacity, vehicle type, promise) and how many alternatives it weighed.
 - **Suggest or Auto**: the dispatcher accepts with one click, or switches to Auto and lets OR-Tools assign orders as they arrive.

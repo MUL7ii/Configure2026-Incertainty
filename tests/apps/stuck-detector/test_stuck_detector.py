@@ -49,11 +49,22 @@ def test_movement_resets_the_clock(detector):
     assert feed(detector, events) == []
 
 
-def test_not_flagged_at_hub_or_drop(detector):
-    for state in ("at_hub", "at_drop"):
-        d = load_app("stuck-detector").StuckDetector()
-        d.handle(ev("rider.state", 0, "R1", state=state))
-        assert feed(d, [pos(t) for t in range(0, 400, 10)]) == []
+def test_never_flagged_waiting_at_the_hub(detector):
+    detector.handle(ev("rider.state", 0, "R1", state="at_hub"))
+    assert feed(detector, [pos(t) for t in range(0, 1200, 10)]) == []
+
+
+def test_a_normal_handover_at_a_drop_is_not_stuck(detector):
+    detector.handle(ev("rider.state", 0, "R1", state="at_drop"))
+    assert feed(detector, [pos(t) for t in range(0, 360, 10)]) == []
+
+
+def test_stranded_at_a_drop_for_six_minutes_is_stuck(detector):
+    detector.handle(ev("rider.state", 0, "R1", state="at_drop"))
+    out = feed(detector, [pos(t) for t in range(0, 371, 10)])
+    assert [e.type for e in out] == ["rider.stuck"]
+    assert out[0].sim_ts == at(360)
+    assert out[0].data["since_ts"] == at(0).isoformat()
 
 
 def test_recovered_when_moving_again_reports_duration(detector):

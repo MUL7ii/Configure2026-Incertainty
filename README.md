@@ -31,7 +31,7 @@ simulator ─▶ field.events ─▶ geo-tracker ─▶ geo ─▶ stuck-detecto
 |---|---|---|
 | simulator | Input connector | 15 riders on the real OpenStreetMap road graph of T. Nagar, with orders that have weight and volume, a lunch peak, store hours and five scenarios. It also applies dispatcher commands |
 | geo-tracker | Transform | Hub and drop geofences and the rider state machine |
-| stuck-detector | Transform | A rider stationary away from the hub or a drop for 3+ minutes |
+| stuck-detector | Transform | A rider stationary on the road for 3+ minutes, or at a drop for 6+ minutes; never while waiting at the hub |
 | load-guard | Transform | Load against vehicle capacity (kg and litres), overload alerts and split suggestions |
 | eta-engine | Transform | Road speeds learned online from live GPS per road class and hour, an ETA per order, at-risk events |
 | dispatch-optimizer | Transform | OR-Tools routing (soft promise windows, capacity, allowed vehicles, 300 ms budget). Suggest mode proposes; Auto mode assigns |
